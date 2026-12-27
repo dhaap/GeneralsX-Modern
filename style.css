@@ -1,0 +1,27 @@
+@font-face { font-family: Menu; src: local("Arial"), local("Liberation Sans"); }
+* { box-sizing: border-box; margin: 0; }
+html { background: #000; color: #fff; font: 16px/1.5 Menu, Arial, Helvetica, sans-serif; }
+body { min-height: 100svh; display: flex; flex-direction: column; }
+#bg { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -1; }
+main { flex: 1; width: min(380px, 100vw - 32px); margin: 0 clamp(16px, 8vw, 150px) 0 auto; padding: 5vh 0 24px; display: flex; flex-direction: column; gap: 14px; }
+h1 { line-height: 0; }
+h1 img { width: 100%; height: auto; filter: drop-shadow(0 2px 10px #000a); }
+.tag { text-align: center; text-wrap: balance; text-shadow: 0 1px 4px #000, 0 0 12px #000; }
+.panel { background: #0009; padding: 12px; display: grid; gap: 8px; }
+.panel[hidden] { display: none; }
+.b { display: block; padding: 11px 12px; background: #000a; color: #fff; text-align: center; text-transform: uppercase; text-decoration: none; font-size: 18px; line-height: 24px; }
+.b:hover, .b:focus-visible { background: linear-gradient(90deg, #171a5c, #2c31a6 50%, #171a5c); color: #bfff2b; outline: 0; }
+.b:active { background: #2c31a6; }
+section h2 { font-size: 20px; font-weight: 400; text-transform: uppercase; text-align: center; padding: 4px 0; }
+section p, section ol, section dl { padding: 4px 6px; font-size: 15px; }
+section ol { padding-left: 26px; } section li + li { margin-top: 6px; }
+dt { color: #e59a4c; } dd + dt { margin-top: 8px; }
+section p a { color: #bfff2b; }
+main:has(.wide:not([hidden])) { width: min(1040px, 100vw - 32px, max(320px, (100svh - 380px) * 16 / 9)); margin-inline: auto; }
+main:has(.wide:not([hidden])) h1 { width: min(380px, 100%); margin-inline: auto; }
+.wide video { width: 100%; aspect-ratio: 16/9; background: #000; }
+footer { padding: 12px 16px; font-size: 13px; text-align: center; text-shadow: 0 1px 3px #000, 0 0 8px #000; }
+footer button { font: inherit; color: inherit; text-shadow: inherit; background: none; border: 0; padding: 4px 8px; margin-left: 8px; text-decoration: underline; cursor: pointer; }
+footer button:hover, footer button:focus-visible { color: #bfff2b; outline: 0; }
+@media (max-width: 640px) { main { margin-inline: auto; padding-top: 3vh; } }
+@media (max-height: 640px) { main { padding-top: 16px; gap: 8px; } .b { padding-block: 7px; } }
