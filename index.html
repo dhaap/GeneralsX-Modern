@@ -24,6 +24,7 @@
 		<a class="b" data-open="trailer" href="#trailer">Trailer</a>
 		<a class="b" data-open="requirements" href="#requirements">Requirements</a>
 		<a class="b" href="https://github.com/dhaap/GeneralsX-Modern"><svg class="gh" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>Source code</a>
+		<a class="b" href="https://www.moddb.com/mods/generalsx-modern">ModDB page</a>
 		<a class="b" data-open="credits" href="#credits">Credits</a>
 	</nav>
 
@@ -80,7 +81,8 @@
 </main>
 <footer>Unofficial fan project, not made or endorsed by EA <button id="motion" type="button">Pause video</button><button id="rec" type="button" hidden>Recording: off</button></footer>
 <dialog id="ask" aria-labelledby="ask-q" aria-describedby="ask-more" tabindex="-1">
-	<p id="ask-q">Can I record how you move and scroll here? It trains my own bot-detection product.</p>
+	<p id="ask-q">Can I record how you move, touch and scroll here? It trains my own bot-detection product.</p>
+	<p class="small" id="ask-new" hidden>You said OK before. I would now also record the size and pressure of your touch and which site you came from. Recording is paused until you answer. No thanks also deletes your earlier data.</p>
 	<p class="small" id="ask-more">The download works either way. OK is for adults (18+) only.</p>
 	<div class="two">
 		<button id="ask-yes" type="button">OK</button>
@@ -90,18 +92,18 @@
 		<summary>Details</summary>
 		<dl>
 			<dt>Who</dt><dd>Daniyal Haapaniemi, <a href="mailto:generalsxmodern@icloud.com">generalsxmodern@icloud.com</a>. I decide how the data is used (data controller).</dd>
-			<dt>What</dt><dd>Where and when you move, touch, click and scroll on this page, and which part of it is open, and when you leave the tab and come back. Window size, screen sharpness, touch support, browser, system, language, signs of automation, and technical details of how your browser opens the connection. No names and nothing you type. Of your IP address I store only a hash of its network part.</dd>
-			<dt>Why</dt><dd>To train and test my own security product, which tells people from bots. I plan to sell the product. I do not sell the data.</dd>
+			<dt>What</dt><dd>Where and when you move, touch, click and scroll on this page, how large and how firm each touch is if your browser tells it, which part of the page is open, and when you leave the tab and come back. Which site the link you followed was on, for example Reddit, if the link or your browser tells it, but not the address. Window size, screen sharpness, touch support, browser, system, language, signs of automation, and technical details of how your browser opens the connection. No names and nothing you type. Of your IP address I store only a hash of its network part.</dd>
+			<dt>Why</dt><dd>To train and test my own security product, which tells people from bots. The site you came from tells me which groups my data comes from. I plan to sell the product. I do not sell the data.</dd>
 			<dt>Where</dt><dd>On a server I rent from Hetzner in the EU. I also analyse it with Anthropic's cloud service, possibly outside the EU.</dd>
 			<dt>How long</dt><dd>At most 12 months. A model trained on it can stay in use longer.</dd>
 			<dt>Your choice</dt><dd>Recording is based on your consent and starts only after OK. It continues on later visits in this browser, for up to 6 months, until you change your mind: choose Recording at the bottom of the page. That stops it and deletes your data from the server. Copies I have made for analysis are replaced before I use them again. A model already trained is not changed. For up to a year I keep a scrambled form of your ID, only so that late data is not saved.</dd>
 			<dt>Your rights</dt><dd>You can ask for a copy, a correction, a limit or deletion by email. Include your ID, or I cannot tell which data is yours. If you clear this browser's data, the ID is lost, so copy it first if you want to ask later. You can also complain to a data protection authority.</dd>
-			<dt>Stored here</dt><dd>Your answer and, after OK, a random ID until its data is deleted, in this browser's local storage. No cookies.</dd>
+			<dt>Stored here</dt><dd>Your answer, which version of this text it was for and, after OK, a random ID until its data is deleted, in this browser's local storage. No cookies.</dd>
 			<dt>Your ID</dt><dd id="ask-id">None. Nothing is being recorded.</dd>
 		</dl>
 	</details>
 </dialog>
 <script src="site.js"></script>
-<script src="record.js"></script>
+<script src="record-2.js"></script>
 </body>
 </html>
