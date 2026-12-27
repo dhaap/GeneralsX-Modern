@@ -22,6 +22,7 @@ fi
 mkdir -p "$OUT/licenses"
 for g in "ZeroHour GeneralsMD/GeneralsXZH.exe" "Generals Generals/GeneralsX.exe"; do
     read -r dir exe <<< "$g"
+    [ -f "$B/$exe" ] || { echo "not built, left out: $exe"; continue; }
     mkdir -p "$OUT/$dir"
     cp "$B/$exe" "$DXVK/d3d8.dll" "$DXVK/d3d9.dll" resources/dxvk/dxvk.conf "$B/generalsx.big" "$OUT/$dir/"
 done
@@ -35,8 +36,8 @@ cat > "$OUT/licenses/SOURCES.txt" <<T
 GeneralsX is GPLv3 with additional terms from Electronic Arts. The complete corresponding source must be offered with
 every copy of these binaries:
   game   commit $(git rev-parse HEAD)$(git diff --quiet HEAD || echo ' + uncommitted changes')
-  DXVK   commit $(git -C "$DXVK_SRC" rev-parse HEAD)$(git -C "$DXVK_SRC" diff --quiet HEAD || echo ' + uncommitted changes') (modified fork of doitsujin/dxvk 2.6)
-  SOURCE URL: to be filled in before publishing
+  DXVK   commit f66da559fd48cd55ddfebca38ed0f708c0f76a24 of github.com/generalsx-project/dxvk with cmake/patches/dxvk/generalsx-modern.patch
+  source ${SOURCE_URL:-https://github.com/dhaap/GeneralsX-Modern}
 The executables link the GCC runtime (GPLv3 with the GCC Runtime Library Exception) and winpthreads (MIT / BSD) statically.
 EA has not endorsed and does not support this product.
 T

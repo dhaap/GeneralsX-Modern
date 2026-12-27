@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../../.."
 VERSION="${1:?version}"; PKG="$(cd "${2:-build/package-windows}" && pwd)"; OUT="${3:-build/release}"; mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 IMG=generalsx/nsis:latest; F="GeneralsX-Modern-Windows-setup.exe"
 docker image inspect $IMG > /dev/null 2>&1 || printf 'FROM ubuntu:24.04\nRUN apt-get update && apt-get install -y --no-install-recommends nsis && rm -rf /var/lib/apt/lists/*\n' | docker build -q -t $IMG - > /dev/null
-M=(); [ -z "${TERRAINMATS:-}" ] || M=(-v "$(cd "$(dirname "$TERRAINMATS")" && pwd)/$(basename "$TERRAINMATS"):/tm.big:ro")
+M=(); D=(); [ -z "${TERRAINMATS:-}" ] || { M=(-v "$(cd "$(dirname "$TERRAINMATS")" && pwd):/tm:ro"); D=(-DTERRAINMATS="/tm/$(basename "$TERRAINMATS")"); }
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/scripts/installer:/i:ro" -v "$PKG:/pkg:ro" -v "$OUT:/out" ${M[@]+"${M[@]}"} -w /i/windows $IMG \
-    makensis -V2 -DVERSION="$VERSION" -DPKG=/pkg -DOUT="/out/$F" ${M[@]+-DTERRAINMATS=/tm.big} setup.nsi
+    makensis -V2 -DVERSION="$VERSION" -DPKG=/pkg -DOUT="/out/$F" ${D[@]+"${D[@]}"} setup.nsi
 ls -lh "$OUT/$F"
