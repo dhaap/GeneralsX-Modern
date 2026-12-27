@@ -28,16 +28,20 @@ swiftc -O -parse-as-library -swift-version 5 -target arm64-apple-macos15.0 $I/ma
 mkdir "$W/i.iconset"; for s in 16 32 128 256 512; do sips -z $s $s $I/icon.png --out "$W/i.iconset/icon_${s}x$s.png" > /dev/null; sips -z $((s*2)) $((s*2)) $I/icon.png --out "$W/i.iconset/icon_${s}x$s@2x.png" > /dev/null; done
 iconutil -c icns "$W/i.iconset" -o "$R/AppIcon.icns"
 
-# every library loads its neighbours from the bundle, never from Homebrew
+# every library loads its neighbours from the bundle, never from Homebrew; no paths of the build machine stay in
+rm -f "$R/fontconfig/conf.d/README"
 for f in "$R"/lib/*.dylib "$R/bin/GeneralsXZH"; do
     [ -L "$f" ] && continue
     chmod u+w "$f"; P=@loader_path; [ "$f" = "$R/bin/GeneralsXZH" ] && P=@loader_path/../lib
-    a=(); while read -r d; do [ -e "$R/lib/$(basename "$d")" ] && a+=(-change "$d" "$P/$(basename "$d")"); done < <(otool -L "$f" | awk 'NR>1{print $1}' | grep -vE '^(/usr/lib|/System)' || true)
+    strip -S "$f" 2>/dev/null
+    a=(); while read -r d; do a+=(-delete_rpath "$d"); done < <(otool -l "$f" | awk '/LC_RPATH/{r=1} r&&$1=="path"{print $2; r=0}' | grep '^/' || true)
+    while read -r d; do [ -e "$R/lib/$(basename "$d")" ] && a+=(-change "$d" "$P/$(basename "$d")"); done < <(otool -L "$f" | awk 'NR>1{print $1}' | grep -vE '^(/usr/lib|/System)' || true)
     case "$f" in *.dylib) a+=(-id "@rpath/$(basename "$f")");; esac
     [ ${#a[@]} -gt 0 ] && install_name_tool "${a[@]}" "$f" 2>/dev/null
 done
 LEFT="$(for f in "$R"/lib/*.dylib "$R/bin/GeneralsXZH"; do otool -L "$f" | awk 'NR>1{print $1}' | grep -E '^(/opt|/usr/local|/Users)' || true; done | sort -u)"
 [ -z "$LEFT" ] || { echo "Libraries outside the bundle:"; echo "$LEFT"; exit 1; }
+LEFT="$(grep -rlaF "$HOME" "$APP" || true)"; [ -z "$LEFT" ] || { echo "Build paths left in:"; echo "$LEFT"; exit 1; }
 # the newest system any part was built for
 MIN="$(for f in "$R"/lib/*.dylib "$R/bin/GeneralsXZH"; do vtool -show-build "$f" 2>/dev/null | awk '/minos/{print $2}'; done | sort -V | tail -1)"
 
