@@ -2,6 +2,8 @@
 
 A graphics mod for **Command & Conquer: Generals – Zero Hour**. It adds a modern renderer to the original game and leaves the rules, the units and the maps alone. The classic look stays one key press away (F9), also in the middle of a match.
 
+**Website and downloads: [gxremaster.com](https://gxremaster.com/?from=github)**
+
 This repository holds the source code of the game and the renderer. There are no game files in it: **you need your own original copy of Zero Hour.**
 
 *Unofficial fan project. EA has not endorsed and does not support this product. Command & Conquer is a trademark of Electronic Arts Inc.*
