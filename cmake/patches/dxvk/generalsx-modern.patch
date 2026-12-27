@@ -1,0 +1,363 @@
+diff --git a/src/d3d8/d3d8_device.cpp b/src/d3d8/d3d8_device.cpp
+index 8ef95630..36953461 100644
+--- a/src/d3d8/d3d8_device.cpp
++++ b/src/d3d8/d3d8_device.cpp
+@@ -1395,14 +1395,16 @@ namespace dxvk {
+       }
+     }
+ 
+-    if (unlikely(m_textures[Stage] == tex))
++    if (unlikely(m_textures[Stage] == tex) && likely(!(m_gxTextureCacheInvalid & (1u << Stage))))
+       return D3D_OK;
+ 
+     StateChange();
+     HRESULT res = GetD3D9()->SetTexture(Stage, D3D8Texture2D::GetD3D9Nullable(tex));
+ 
+-    if (likely(SUCCEEDED(res)))
++    if (likely(SUCCEEDED(res))) {
+       m_textures[Stage] = tex;
++      m_gxTextureCacheInvalid &= ~(1u << Stage);
++    }
+ 
+     return res;
+   }
+@@ -2176,4 +2178,33 @@ namespace dxvk {
+     return pPixelShader->GetFunction(pData, &SizeOfData);
+   }
+ 
++
++  // GeneralsX: IGeneralsXD3D8DeviceExt ----------------------------------------------------------------------------
++
++  ULONG STDMETHODCALLTYPE D3D8GXDeviceExt::AddRef() {
++    return m_device->AddRef();
++  }
++
++  ULONG STDMETHODCALLTYPE D3D8GXDeviceExt::Release() {
++    return m_device->Release();
++  }
++
++  HRESULT STDMETHODCALLTYPE D3D8GXDeviceExt::QueryInterface(REFIID riid, void** ppvObject) {
++    return m_device->QueryInterface(riid, ppvObject);
++  }
++
++  HRESULT STDMETHODCALLTYPE D3D8GXDeviceExt::InvalidateCachedState(DWORD Flags) {
++    D3D8DeviceLock lock = m_device->LockDevice();
++    m_device->StateChange();
++    if (Flags & GX_INVALIDATE_TEXTURES)
++      m_device->m_gxTextureCacheInvalid = (1u << d8caps::MAX_TEXTURE_STAGES) - 1u;
++    if (Flags & GX_INVALIDATE_VERTEXSHADER)
++      m_device->m_currentVertexShader = 0;
++    return D3D_OK;
++  }
++
++  BOOL STDMETHODCALLTYPE D3D8GXDeviceExt::GetBatching() {
++    return m_device->ShouldBatch() ? TRUE : FALSE;
++  }
++
+ }
+diff --git a/src/d3d8/d3d8_device.h b/src/d3d8/d3d8_device.h
+index 6905cd2e..b8680da0 100644
+--- a/src/d3d8/d3d8_device.h
++++ b/src/d3d8/d3d8_device.h
+@@ -23,9 +23,27 @@ namespace dxvk {
+ 
+   struct D3D8VertexShaderInfo;
+ 
++  class D3D8Device;
++
++  // GeneralsX: IGeneralsXD3D8DeviceExt (d3d8_generalsx_bridge.h). Lives inside the device; its reference count is the
++  // device's.
++  class D3D8GXDeviceExt final : public IGeneralsXD3D8DeviceExt {
++  public:
++    explicit D3D8GXDeviceExt(D3D8Device* pDevice) : m_device(pDevice) { }
++    ULONG STDMETHODCALLTYPE AddRef();
++    ULONG STDMETHODCALLTYPE Release();
++    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject);
++    HRESULT STDMETHODCALLTYPE InvalidateCachedState(DWORD Flags);
++    BOOL STDMETHODCALLTYPE GetBatching();
++  private:
++    D3D8Device* m_device;
++  };
++
+   using D3D8DeviceBase = D3D8WrappedObject<d3d9::IDirect3DDevice9, IDirect3DDevice8>;
+   class D3D8Device final : public D3D8DeviceBase {
+ 
++    friend class D3D8GXDeviceExt;
++
+     friend class D3D8StateBlock;
+ 
+   public:
+@@ -40,6 +58,13 @@ namespace dxvk {
+ 
+     ~D3D8Device();
+ 
++    // GeneralsX: IGeneralsXD3D8DeviceExt (d3d8_generalsx_bridge.h)
++    IUnknown* GetInterface(REFIID riid) override {
++      if (riid == __uuidof(IGeneralsXD3D8DeviceExt))
++        return &m_gxExt;
++      return D3D8DeviceBase::GetInterface(riid);
++    }
++
+     HRESULT STDMETHODCALLTYPE TestCooperativeLevel();
+ 
+     UINT    STDMETHODCALLTYPE GetAvailableTextureMem();
+@@ -450,6 +475,9 @@ namespace dxvk {
+     };
+ 
+     std::array<Com<D3D8Texture2D, false>, d8caps::MAX_TEXTURE_STAGES>  m_textures;
++    // GeneralsX: stages whose m_textures entry is unknown (InvalidateCachedState): the next SetTexture is forwarded
++    uint32_t                                                           m_gxTextureCacheInvalid = 0;
++    D3D8GXDeviceExt                                                    m_gxExt { this };
+     std::array<D3D8VBO, d8caps::MAX_STREAMS>                           m_streams;
+ 
+     Com<D3D8IndexBuffer, false>        m_indices;
+diff --git a/src/d3d8/d3d8_generalsx_bridge.h b/src/d3d8/d3d8_generalsx_bridge.h
+new file mode 100644
+index 00000000..1f51aec8
+--- /dev/null
++++ b/src/d3d8/d3d8_generalsx_bridge.h
+@@ -0,0 +1,47 @@
++#pragma once
++
++// GeneralsX bridge: lets the D3D8 game reach the D3D9 objects that this d3d8 layer wraps (sRGB sampling, float
++// targets, MRT, filtered StretchRect), plus a small device extension that keeps the d3d8 caches coherent when the game
++// touches the D3D9 device directly. The game declares the same GUIDs / vtable layout on its side
++// (GeneralsX Core/Libraries/Source/WWVegas/WW3D2/d3d9bridge.cpp); a QueryInterface for them fails with E_NOINTERFACE on
++// any other d3d8 implementation, so the game falls back to its plain d3d8 path.
++//
++//   IGeneralsXD3D9Access    {47584439-0001-4E41-8B10-534147454439}
++//     QueryInterface on any d3d8 object (device, texture, cube texture, volume texture, surface, buffer) returns its
++//     wrapped d3d9 object (IDirect3DDevice9, IDirect3DTexture9, IDirect3DSurface9, ...), AddRef'd.
++//
++//   IGeneralsXD3D8DeviceExt {47584439-0002-4E41-8B10-534147454439}
++//     Device only. InvalidateCachedState(flags) forgets the d3d8 early-out caches so the next d3d8 call is always
++//     forwarded to d3d9. GetBatching() returns TRUE when d3d8.batching is on (direct d3d9 calls are then unsafe:
++//     batched draws could be reordered around them).
++//
++// Coherence (what this d3d8 layer caches in front of d3d9; see D3D8Device):
++//   - m_textures[0..7]          early-out on SetTexture(same)  -> after a d3d9 SetTexture on stages 0-7 call
++//                                                                 InvalidateCachedState(GX_INVALIDATE_TEXTURES)
++//   - m_currentVertexShader     early-out on the FVF/handle    -> after a d3d9 SetVertexShader/SetFVF/decl call
++//                                                                 InvalidateCachedState(GX_INVALIDATE_VERTEXSHADER)
++//   - m_renderTarget / m_depthStencil (GetRenderTarget, CopyRects, validation): only change RT0 / DS through d3d8
++//   - m_indices / m_baseVertexIndex (DrawIndexedPrimitive base vertex): only set indices through d3d8
++//   - render states, sampler states (incl. D3DSAMP_SRGBTEXTURE), texture stage states, transforms, constants,
++//     pixel shader: not cached here (always forwarded), safe to change through d3d9.
++
++#include "d3d8_include.h"
++
++#define GX_INVALIDATE_TEXTURES     0x1u
++#define GX_INVALIDATE_VERTEXSHADER 0x2u
++#define GX_INVALIDATE_ALL          0xFFFFFFFFu
++
++MIDL_INTERFACE("47584439-0001-4E41-8B10-534147454439")
++IGeneralsXD3D9Access : public IUnknown {
++};
++
++MIDL_INTERFACE("47584439-0002-4E41-8B10-534147454439")
++IGeneralsXD3D8DeviceExt : public IUnknown {
++  virtual HRESULT STDMETHODCALLTYPE InvalidateCachedState(DWORD Flags) = 0;
++  virtual BOOL STDMETHODCALLTYPE GetBatching() = 0;
++};
++
++#ifndef _MSC_VER
++__CRT_UUID_DECL(IGeneralsXD3D9Access, 0x47584439, 0x0001, 0x4E41, 0x8B, 0x10, 0x53, 0x41, 0x47, 0x45, 0x44, 0x39);
++__CRT_UUID_DECL(IGeneralsXD3D8DeviceExt, 0x47584439, 0x0002, 0x4E41, 0x8B, 0x10, 0x53, 0x41, 0x47, 0x45, 0x44, 0x39);
++#endif
+diff --git a/src/d3d8/d3d8_shader.cpp b/src/d3d8/d3d8_shader.cpp
+index 919957d1..b5c1f989 100644
+--- a/src/d3d8/d3d8_shader.cpp
++++ b/src/d3d8/d3d8_shader.cpp
+@@ -286,6 +286,32 @@ namespace dxvk {
+       DWORD vsMinor = D3DSHADER_VERSION_MINOR(pFunction[0]);
+       Logger::debug(str::format("VS version: ", vsMajor, ".", vsMinor));
+ 
++      // GeneralsX: SM2/SM3 bytecode already declares its inputs and uses
++      // vs_2_0+ semantics, so pass it through untouched (only prepend defs).
++      // Requires d3d8.modernShaders = True, otherwise D3D9 rejects it.
++      if (vsMajor >= 2) {
++        for (DWORD def : defs)
++          tokens.push_back(def);
++
++        // SM2+ token layout: comment (0xFFFE) length in bits 16-30,
++        // instruction length in bits 24-27.
++        DWORD pos = 1;
++        while (true) {
++          const DWORD tok = pFunction[pos++];
++          tokens.push_back(tok);
++          if (tok == D3DVS_END())
++            break;
++
++          const DWORD length = (tok & 0xFFFFu) == 0xFFFEu
++            ? (tok & 0x7FFF0000u) >> 16
++            : (tok & 0x0F000000u) >> 24;
++
++          for (DWORD k = 0; k < length; k++)
++            tokens.push_back(pFunction[pos++]);
++        }
++        return res;
++      }
++
+       // Insert dcl instructions
+       for (int vn = 0; vn < D3D8_NUM_VERTEX_INPUT_REGISTERS; vn++) {
+ 
+diff --git a/src/d3d8/d3d8_wrapped_object.h b/src/d3d8/d3d8_wrapped_object.h
+index 22234cd1..1420d2ab 100644
+--- a/src/d3d8/d3d8_wrapped_object.h
++++ b/src/d3d8/d3d8_wrapped_object.h
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include "d3d8_include.h"
++#include "d3d8_generalsx_bridge.h"
+ 
+ namespace dxvk {
+ 
+@@ -38,6 +39,9 @@ namespace dxvk {
+         return this;
+       if (riid == __uuidof(D3D8))
+         return this;
++      // GeneralsX: hand out the wrapped d3d9 object (see d3d8_generalsx_bridge.h)
++      if (riid == __uuidof(IGeneralsXD3D9Access) && m_d3d9 != nullptr)
++        return m_d3d9.ptr();
+ 
+       throw DxvkError("D3D8WrappedObject::QueryInterface: Unknown interface query");
+     }
+diff --git a/src/d3d9/d3d9_device.cpp b/src/d3d9/d3d9_device.cpp
+index 4313f6a4..e4547757 100644
+--- a/src/d3d9/d3d9_device.cpp
++++ b/src/d3d9/d3d9_device.cpp
+@@ -3324,7 +3324,7 @@ namespace dxvk {
+     const uint32_t minorVersion = D3DSHADER_VERSION_MINOR(pFunction[0]);
+ 
+     // Late fixed-function capable hardware exposed support for VS 1.1
+-    const uint32_t shaderModelVS = m_isD3D8Compatible ? 1u : std::max(1u, m_d3d9Options.shaderModel);
++    const uint32_t shaderModelVS = (m_isD3D8Compatible && !m_d3d9Options.d3d8ModernShaders) ? 1u : std::max(1u, m_d3d9Options.shaderModel);
+ 
+     if (unlikely(majorVersion > shaderModelVS
+              || (majorVersion == 1 && minorVersion > 1)
+@@ -3711,7 +3711,7 @@ namespace dxvk {
+     const uint32_t majorVersion = D3DSHADER_VERSION_MAJOR(pFunction[0]);
+     const uint32_t minorVersion = D3DSHADER_VERSION_MINOR(pFunction[0]);
+ 
+-    const uint32_t shaderModelPS = m_isD3D8Compatible ? std::min(1u, m_d3d9Options.shaderModel) : m_d3d9Options.shaderModel;
++    const uint32_t shaderModelPS = (m_isD3D8Compatible && !m_d3d9Options.d3d8ModernShaders) ? std::min(1u, m_d3d9Options.shaderModel) : m_d3d9Options.shaderModel;
+ 
+     if (unlikely(majorVersion > shaderModelPS
+              || (majorVersion == 1 && minorVersion > 4)
+diff --git a/src/d3d9/d3d9_options.cpp b/src/d3d9/d3d9_options.cpp
+index a16a2fc1..2b870a48 100644
+--- a/src/d3d9/d3d9_options.cpp
++++ b/src/d3d9/d3d9_options.cpp
+@@ -45,6 +45,7 @@ namespace dxvk {
+     this->maxFrameRate                  = config.getOption<int32_t>     ("d3d9.maxFrameRate",                  0);
+     this->presentInterval               = config.getOption<int32_t>     ("d3d9.presentInterval",               -1);
+     this->shaderModel                   = config.getOption<int32_t>     ("d3d9.shaderModel",                   3u);
++    this->d3d8ModernShaders             = config.getOption<bool>        ("d3d8.modernShaders",                 false);
+     this->dpiAware                      = config.getOption<bool>        ("d3d9.dpiAware",                      true);
+     this->strictConstantCopies          = config.getOption<bool>        ("d3d9.strictConstantCopies",          false);
+     this->strictPow                     = config.getOption<bool>        ("d3d9.strictPow",                     true);
+diff --git a/src/d3d9/d3d9_options.h b/src/d3d9/d3d9_options.h
+index 5255cb79..586d9f22 100644
+--- a/src/d3d9/d3d9_options.h
++++ b/src/d3d9/d3d9_options.h
+@@ -36,6 +36,9 @@ namespace dxvk {
+     /// Set the max shader model the device can support in the caps.
+     uint32_t shaderModel;
+ 
++    /// GeneralsX: allow a D3D8 device to create SM2/SM3 shaders (caps still report 1.1/1.4).
++    bool d3d8ModernShaders;
++
+     /// Whether or not to set the process as DPI aware in Windows when the API interface is created.
+     bool dpiAware;
+ 
+diff --git a/src/dxso/dxso_compiler.cpp b/src/dxso/dxso_compiler.cpp
+index d4df654d..1205627b 100644
+--- a/src/dxso/dxso_compiler.cpp
++++ b/src/dxso/dxso_compiler.cpp
+@@ -2991,7 +2991,7 @@ void DxsoCompiler::emitControlFlowGenericLoop(
+       // Only do the check for depth comp. samplers
+       // if we aren't a 3D texture
+       if (samplerType != SamplerTypeTexture3D) {
+-    #ifdef __APPLE__
++    #if defined(__APPLE__) || defined(GENERALSX_MOLTENVK)
+         // GeneralsX @bugfix BenderAI 13/03/2026
+         // MoltenVK/SPIRV-Cross can emit MSL wrappers referencing shadow sampler
+         // symbols (e.g. s0_2d_shadowSmplr) that are never declared, causing
+diff --git a/src/dxvk/dxvk_adapter.cpp b/src/dxvk/dxvk_adapter.cpp
+index 981b0003..6cce4c8f 100644
+--- a/src/dxvk/dxvk_adapter.cpp
++++ b/src/dxvk/dxvk_adapter.cpp
+@@ -2,7 +2,8 @@
+ // (VkPhysicalDevicePortabilitySubsetFeaturesKHR, VK_STRUCTURE_TYPE_*_PORTABILITY_SUBSET_*).
+ // These are guarded by VK_ENABLE_BETA_EXTENSIONS in vulkan_core.h and vulkan_beta.h.
+ // This define MUST appear before any Vulkan header is pulled in.
+-#ifdef __APPLE__
++// GENERALSX_MOLTENVK: a Windows build that runs under Wine on macOS (still MoltenVK below). Test builds only.
++#if defined(__APPLE__) || defined(GENERALSX_MOLTENVK)
+ #define VK_ENABLE_BETA_EXTENSIONS
+ #endif
+ 
+@@ -16,7 +17,7 @@
+ // macOS: VkPhysicalDevicePortabilitySubsetFeaturesKHR lives in vulkan_beta.h.
+ // Included after dxvk headers (which pull in vulkan.h) but VK_ENABLE_BETA_EXTENSIONS
+ // defined above ensures the portability types are active in vulkan_core.h too.
+-#ifdef __APPLE__
++#if defined(__APPLE__) || defined(GENERALSX_MOLTENVK)
+ #include <vulkan/vulkan_beta.h>
+ #endif
+ 
+@@ -340,10 +341,13 @@ namespace dxvk {
+     // macOS/MoltenVK: VK_KHR_portability_subset MUST be enabled when the device supports it.
+     // Without it, vkCreateDevice rejects valid features (robustBufferAccess2, nullDescriptor, etc.)
+     // with VK_ERROR_FEATURE_NOT_PRESENT due to MoltenVK's portability subset enforcement.
++    // The extension is still beta: its names exist only with VK_ENABLE_BETA_EXTENSIONS (Apple builds, see above).
++#if defined(__APPLE__) || defined(GENERALSX_MOLTENVK)
+     const bool hasPortabilitySubset =
+       m_deviceExtensions.supports(VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME) != 0u;
+     if (hasPortabilitySubset)
+       extensionsEnabled.add(VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME);
++#endif
+ 
+     DxvkNameList extensionNameList = extensionsEnabled.toNameList();
+ 
+@@ -469,7 +473,7 @@ namespace dxvk {
+     // macOS/MoltenVK: despite reporting these features as supported via
+     // vkGetPhysicalDeviceFeatures2, vkCreateDevice rejects them with
+     // VK_ERROR_FEATURE_NOT_PRESENT when VK_KHR_portability_subset is active.
+-#ifdef __APPLE__
++#if defined(__APPLE__) || defined(GENERALSX_MOLTENVK)
+     enabledFeatures.extRobustness2.robustBufferAccess2 = VK_FALSE;
+     enabledFeatures.extRobustness2.robustImageAccess2 = VK_FALSE;
+     enabledFeatures.extRobustness2.nullDescriptor = VK_FALSE;
+@@ -520,6 +524,7 @@ namespace dxvk {
+     // VkPhysicalDevicePortabilitySubsetFeaturesKHR in VkDeviceCreateInfo.pNext set to
+     // device-queried values. Without this, MoltenVK may reject features it reported as
+     // supported in vkGetPhysicalDeviceFeatures2 (e.g. robustBufferAccess2, nullDescriptor).
++#if defined(__APPLE__) || defined(GENERALSX_MOLTENVK)
+     VkPhysicalDevicePortabilitySubsetFeaturesKHR portabilityFeatures = {
+       VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PORTABILITY_SUBSET_FEATURES_KHR };
+     if (hasPortabilitySubset) {
+@@ -528,6 +533,7 @@ namespace dxvk {
+       m_vki->vkGetPhysicalDeviceFeatures2(m_handle, &query);
+       portabilityFeatures.pNext = std::exchange(enabledFeatures.core.pNext, &portabilityFeatures);
+     }
++#endif
+ 
+     // Log feature support info an extension list
+     Logger::info(str::format("Device properties:"
+diff --git a/src/util/util_small_vector.h b/src/util/util_small_vector.h
+index 50d26edf..2749f4de 100644
+--- a/src/util/util_small_vector.h
++++ b/src/util/util_small_vector.h
+@@ -194,7 +194,9 @@ namespace dxvk {
+ 
+     size_t pick_capacity(size_t n) {
+       // Pick next largest power of two for the new capacity
+-      return size_t(1u) << ((sizeof(n) * 8u) - bit::lzcnt(static_cast<uint64_t>(n - 1)));
++      // GeneralsX: the count is of a 64-bit value on every platform. With sizeof(n) the shift was negative in 32-bit
++      // builds and the capacity came out as 1 (heap overflow as soon as a small_vector outgrew its inline storage).
++      return size_t(1u) << (64u - bit::lzcnt(static_cast<uint64_t>(n - 1)));
+     }
+ 
+     T* ptr(size_t idx) {

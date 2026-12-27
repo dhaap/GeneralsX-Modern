@@ -1,0 +1,46 @@
+// GeneralsX @feature dhaap 10/12/2026 ModernTerrainTransitions (roadmap G6): gritty transition band between terrain
+// types instead of the soft blob of the per-vertex blend alpha (linear across a 10-unit cell).
+// The blend alpha is pushed by world-space value noise (3 octaves: clumps, gravel, grit) and re-sharpened around 0.5,
+// so the edge between e.g. sand and grass breaks into patches and specks. Pure tiles (alpha 0 / 1) stay unchanged as
+// long as the noise shift (amplitude / 2) stays below 0.5 - band.
+//
+// c45 x = on, y = noise amplitude, z = band half width, w = 1 / clump size (world units)
+float4 TTrans : register(c45);
+
+float TTransHash(float2 p)
+{
+	p = frac(p * float2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return frac(p.x * p.y);
+}
+
+float TTransNoise(float2 p)
+{
+	float2 i = floor(p);
+	float2 f = frac(p);
+	f = f * f * (3.0 - 2.0 * f);
+	float a = TTransHash(i);
+	float b = TTransHash(i + float2(1.0, 0.0));
+	float c = TTransHash(i + float2(0.0, 1.0));
+	float d = TTransHash(i + float2(1.0, 1.0));
+	return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+
+// Anti-aliased: an octave whose features are smaller than ~2 pixels fades to its mean, and the sharpening band widens
+// with the pixel footprint, so the edge does not shimmer when the camera moves (derivatives taken outside the branch).
+float TerrainTransition(float blend, float2 world)
+{
+	float2 p = world * TTrans.w;
+	float px = max(length(ddx(p)), length(ddy(p)));	// noise cells per pixel
+	[branch] if (TTrans.x > 0.5 && blend > 0.002 && blend < 0.998)
+	{
+		float w1 = 0.55 * saturate(2.0 - px * 4.0);
+		float w2 = 0.30 * saturate(2.0 - px * 2.7 * 4.0);
+		float w3 = 0.15 * saturate(2.0 - px * 7.9 * 4.0);
+		float n = w1 * (TTransNoise(p) - 0.5) + w2 * (TTransNoise(p * 2.7 + 7.1) - 0.5) + w3 * (TTransNoise(p * 7.9 + 3.3) - 0.5);
+		float b = blend + n * TTrans.y;
+		float band = min(TTrans.z + px * 0.5, 0.5);
+		blend = smoothstep(0.5 - band, 0.5 + band, b);
+	}
+	return blend;
+}

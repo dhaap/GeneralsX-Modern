@@ -1,0 +1,47 @@
+# GeneralsX MinGW Cross-Compiler Builder
+# Base image for cross-compiling GeneralsX/GeneralsXZH Windows binaries
+# Platform: MinGW-w64 (i686 and x86_64 targets)
+
+# GeneralsX @build dhaap 26/12/2026 Ubuntu 24.04: its CMake (3.28) meets cmake_minimum_required, and its
+# MinGW-w64 (v11 headers, GCC 13) is new enough for both C++20 and DXVK 2.6. The packages exist for amd64
+# and arm64 hosts, so nothing here is architecture specific.
+FROM ubuntu:24.04
+
+LABEL maintainer="GeneralsX Project"
+LABEL description="MinGW cross-compile environment for GeneralsX (Windows .exe on Linux)"
+LABEL version="1.0"
+
+# Prevent interactive prompts during package installation
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Cross-compilation toolchain. The "posix" thread model is required for std::thread and std::mutex.
+# meson + glslang-tools build the DXVK fork (scripts/build/linux/docker-build-mingw-dxvk.sh).
+RUN apt-get update -qq && \
+    apt-get install -y -qq --no-install-recommends \
+        cmake \
+        ninja-build \
+        make \
+        meson \
+        glslang-tools \
+        python3 \
+        git \
+        ca-certificates \
+        pkg-config \
+        g++-mingw-w64-i686-posix \
+        g++-mingw-w64-x86-64-posix \
+        && \
+    rm -rf /var/lib/apt/lists/*
+
+# Verify MinGW toolchain
+RUN i686-w64-mingw32-gcc --version && \
+    x86_64-w64-mingw32-gcc --version
+
+# Note: vcpkg is mounted as volume at runtime (not included in image)
+# This keeps image size small and allows easy vcpkg updates
+ENV VCPKG_ROOT=/opt/vcpkg
+
+# Set working directory
+WORKDIR /work
+
+# Default command (override in docker run)
+CMD ["/bin/bash"]

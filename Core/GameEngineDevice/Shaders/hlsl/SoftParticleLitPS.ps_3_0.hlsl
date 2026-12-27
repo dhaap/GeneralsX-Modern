@@ -1,0 +1,162 @@
+// GeneralsX @feature dhaap 07/12/2026 ModernLitParticles, pixel stage of the lit soft particle program
+// (SoftParticlesClass, softparticles.cpp). Used instead of SoftParticlePS for alpha-blended (SRC_ALPHA / INV_SRC_ALPHA)
+// sorted billboards only: smoke, dust, exhaust. Additive / screen / multiplicative particles keep SoftParticlePS.
+//
+// The particle is lit like a small volume:
+//  - pseudo normal: a sphere over the billboard, from its local offset (SoftParticleLitVS) bulging toward the camera;
+//  - sun: wrap lighting (light passes through thin smoke), sun visibility from the sun shadow map at the fragment's world
+//    position (5 spread taps = soft), the same sun / ambient balance as the terrain (c8 / c9);
+//  - sky: the map's time-of-day ambient with a small up / down hemisphere term;
+//  - normalised by the average unshadowed light of the map (c22.w), so a sunlit puff keeps its authored brightness on
+//    average and gains shape (lit side / shadow side) instead of a new overall level;
+//  - explosion / fire point lights (RTS3DScene dynamic lights, up to 4): very wrapped, stronger on the underside when the
+//    light is below (glow of smoke over a fire / blast), added on top;
+//  - strongly saturated texels (fire baked into alpha-blended textures, radiation / toxin clouds) stay unlit.
+// Gamma path: everything in the gamma encoding, like the fixed-function particle. ModernHDR (c26.x = 1): the albedo is
+// decoded, the light colours arrive linear (CPU), the sum is linear and the result is re-encoded (extended past 1).
+// Then fog and the depth fade exactly like SoftParticlePS. Alpha is never changed by the lighting (see-through stays).
+//
+// Constants:
+//   c1      fog color rgb, w = fog enabled
+//   c2-c9   sun shadow receiver (ShadowCommon.hlsli, SunShadowMapClass::Apply_Receiver), only read when c26.y = 1
+//   c16-c19 as SoftParticlePS (combine, fade, screen map, x = zfar / fade distance)
+//   c20     rgb = ambient (sky) light, w = lighting strength (0 = unlit)
+//   c21     rgb = sun light, w = wrap
+//   c22     xyz = direction to the sun (world), w = 1 / average light (normalisation)
+//   c23-25  camera space -> world rotation rows (normals)
+//   c26     x = HDR linear (0/1), y = sun shadow map (0/1), z = point light gain, w = emissive protection (0/1)
+//   c27     x = point light count, y = normal bulge (offset scale), z = hemisphere weight, w = result cap
+//   c28+2i  point light i: xyz = world position, w = outer radius;  c29+2i: rgb = colour, w = 1 / outer radius
+// Samplers: s0 particle texture, s6 scene depth (R32F, point, clamp), s7 sun shadow map.
+#include "ShadowCommon.hlsli"
+
+sampler2D BaseTex    : register(s0);
+sampler2D SceneDepth : register(s6);
+float4 FogColor  : register(c1);
+float4 Combine   : register(c16);
+float4 Fade      : register(c17);
+float4 ScreenMap : register(c18);
+float4 SoftParams: register(c19);
+float4 LitAmbient: register(c20);
+float4 LitSun    : register(c21);
+float4 LitSunDir : register(c22);
+float4 ViewRot0  : register(c23);
+float4 ViewRot1  : register(c24);
+float4 ViewRot2  : register(c25);
+float4 LitFlags  : register(c26);
+float4 LitMisc   : register(c27);
+float4 PointLights[8] : register(c28);
+float4 AirBlend  : register(c38);	// GeneralsX @bugfix dhaap 26/12/2026 (x + y * alpha) = share of the air's light added, z = on
+#include "UnitReveal.hlsli"	// GeneralsX @feature dhaap 08/12/2026 ModernUnitReveal (c36-c37, s5)
+
+struct PSIn
+{
+	float2 uv       : TEXCOORD0;
+	float4 clipPos  : TEXCOORD1;
+	float2 depthFog : TEXCOORD2;
+	float3 worldPos : TEXCOORD3;
+	float3 local    : TEXCOORD4;
+	float3 next     : TEXCOORD5;
+	float4 air      : TEXCOORD6;	// GeneralsX @bugfix dhaap 26/12/2026 (ParticleAir.hlsli)
+	float4 color    : COLOR0;
+};
+
+float3 PLin(float3 c)
+{
+	c = max(c, 0.0);
+	return (c <= 0.04045) ? c * (1.0 / 12.92) : pow((c + 0.055) * (1.0 / 1.055), 2.4);
+}
+float3 PEnc(float3 c)
+{
+	c = clamp(c, 0.0, 64.0);
+	return (c <= 0.0031308) ? c * 12.92 : 1.055 * pow(c, 1.0 / 2.4) - 0.055;
+}
+
+float SunTap(float2 uv, float z)
+{
+	return step(z, tex2Dlod(SunShadowMap, float4(uv, 0.0, 0.0)).r);
+}
+
+// Soft sun visibility of a point in the air (no surface normal): 5 taps spread over ~3 texels, larger bias.
+float ParticleSunShadow(float3 P)
+{
+	float4 p = float4(P, 1.0);
+	float3 sp = float3(dot(SunShadowRowU, p), dot(SunShadowRowV, p), dot(SunShadowRowZ, p));
+	float z = sp.z - 3.0 * SunShadowParams.y;
+	float d = 1.5 * SunShadowParams.x;
+	float s = SunTap(sp.xy, z) * 2.0
+		+ SunTap(sp.xy + float2(-d, -d), z) + SunTap(sp.xy + float2(d, -d), z)
+		+ SunTap(sp.xy + float2(-d, d), z) + SunTap(sp.xy + float2(d, d), z);
+	s *= (1.0 / 6.0);
+	float2 e = min(sp.xy, 1.0 - sp.xy);
+	float fade = saturate(min(e.x, e.y) * SunShadowFade.x) * step(sp.z, 1.0);
+	// GeneralsX @feature dhaap 08/12/2026 ModernCloudShadows: same cloud shade as the ground below
+	return (1.0 - SunShadowParams.w * fade * (1.0 - s)) * CloudShade(P);
+}
+
+float4 main(PSIn i) : COLOR
+{
+	float4 tex = lerp(tex2D(BaseTex, i.uv), tex2D(BaseTex, i.next.xy), i.next.z);	// GeneralsX @feature dhaap 26/12/2026 flipbook blending
+	float4 c = lerp(float4(1.0, 1.0, 1.0, 1.0), tex, Combine.x) * lerp(float4(1.0, 1.0, 1.0, 1.0), i.color, Combine.y);
+
+	// Pseudo normal (camera space: +z toward the camera), then world.
+	float2 o = i.local.xy * LitMisc.y;
+	float r2 = dot(o, o);
+	float3 nv = normalize(float3(o, sqrt(saturate(1.0 - r2)) + 0.2 + (1.0 - i.local.z) * 4.0));
+	float3 N = float3(dot(ViewRot0.xyz, nv), dot(ViewRot1.xyz, nv), dot(ViewRot2.xyz, nv));
+
+	// Sun (wrap) + sky.
+	float wrap = LitSun.w;
+	float sunNdl = saturate((dot(N, LitSunDir.xyz) + wrap) / (1.0 + wrap));
+	float vis = 1.0;
+	if (LitFlags.y > 0.5)
+		vis = ParticleSunShadow(i.worldPos);
+	float hemi = 1.0 + LitMisc.z * N.z;
+	float3 base = (LitAmbient.rgb * hemi + LitSun.rgb * (sunNdl * vis)) * LitSunDir.w;
+	float3 light = lerp(float3(1.0, 1.0, 1.0), base, LitAmbient.w);
+
+	// Explosion / fire point lights.
+	float3 pts = 0.0;
+	for (int k = 0; k < 4; ++k) {
+		if (k < LitMisc.x) {
+			float3 Lv = PointLights[2 * k].xyz - i.worldPos;
+			float dist = length(Lv);
+			float3 L = Lv / max(dist, 1e-3);
+			float att = saturate(1.0 - dist * PointLights[2 * k + 1].w);
+			att *= att;
+			float ndl = 0.35 + 0.65 * saturate(dot(N, L) * 0.5 + 0.5);
+			float under = 1.0 + 0.75 * saturate(-L.z);
+			pts += PointLights[2 * k + 1].rgb * (att * ndl * under);
+		}
+	}
+	light += pts * LitFlags.z;
+
+	// Emissive protection: strongly saturated colours (fire baked into an alpha texture, radiation / toxin clouds) are not
+	// relit; grey smoke and sandy dust (saturation < ~0.45) are. The radiation cloud turned dark brown in building shadows
+	// with a brightness-gated version.
+	float mx = max(c.r, max(c.g, c.b));
+	float mn = min(c.r, min(c.g, c.b));
+	float sat = (mx - mn) / max(mx, 1e-3);
+	float e = saturate((sat - 0.45) * 4.0) * saturate((mx - 0.15) * 5.0) * LitFlags.w;
+	light = lerp(light, float3(1.0, 1.0, 1.0), e);
+	light = min(light, LitMisc.w);
+
+	if (LitFlags.x > 0.5)
+		c.rgb = PEnc(PLin(c.rgb) * light);
+	else
+		c.rgb = c.rgb * light;
+
+	float fog = lerp(1.0, i.depthFog.y, FogColor.w);
+	c.rgb = lerp(FogColor.rgb, c.rgb, fog);
+	c.rgb = lerp(c.rgb, c.rgb * i.air.a + i.air.rgb * (AirBlend.x + AirBlend.y * c.a), AirBlend.z);
+
+	float2 ndc = i.clipPos.xy / i.clipPos.w;
+	float scene = tex2Dlod(SceneDepth, float4(ndc * ScreenMap.xy + ScreenMap.zw, 0.0, 0.0)).r;
+	float f = saturate((scene - i.depthFog.x) * SoftParams.x);
+	f = f * f * (3.0 - 2.0 * f);
+
+	c.rgb = lerp(c.rgb, lerp(Fade.yyy, c.rgb, f), Fade.x);
+	c.a = lerp(c.a, lerp(Fade.w, c.a, f), Fade.z);
+	c = UnitRevealApply(c, Fade, UnitReveal(ndc * ScreenMap.xy + ScreenMap.zw, scene));	// GeneralsX @feature dhaap 08/12/2026 ModernUnitReveal
+	return c;
+}

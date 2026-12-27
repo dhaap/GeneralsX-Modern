@@ -1,0 +1,73 @@
+# GeneralsX Modern
+
+A graphics mod for **Command & Conquer: Generals – Zero Hour**. It adds a modern renderer to the original game and leaves the rules, the units and the maps alone. The classic look stays one key press away (F9), also in the middle of a match.
+
+This repository holds the source code of the game and the renderer. There are no game files in it: **you need your own original copy of Zero Hour.**
+
+*Unofficial fan project. EA has not endorsed and does not support this product. Command & Conquer is a trademark of Electronic Arts Inc.*
+
+## What is new
+
+- HDR lighting, sun shadow maps, ambient occlusion, screen-space and environment reflections, temporal anti-aliasing
+- Per-pixel materials for units, buildings and terrain
+- Explosions, smoke and dust that react to light and to shockwaves
+- Buildings that take damage where they are hit, open real holes and collapse
+- Rain, snow, sandstorms, lightning, moving clouds and height fog
+- Refracting water with caustics, foam and wakes
+- Every effect is its own `Modern... = yes/no` line in `Options.ini`
+
+The simulation is untouched: in our tests, replays produced the same game-logic checksums with both looks.
+
+## Status
+
+| Platform | State |
+|---|---|
+| macOS, Apple Silicon | Developed and tested on an M3 Pro |
+| Windows, 32-bit build | Experimental. Tested under Wine only, not yet on a real Windows PC |
+| Linux | The base project supports it. The modern graphics have not been tested |
+
+## Build on macOS
+
+Needs Xcode command line tools, the [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#mac), [vcpkg](https://github.com/microsoft/vcpkg) and `brew install cmake ninja meson ffmpeg`.
+
+```bash
+export VCPKG_ROOT=~/vcpkg
+cmake --preset macos-vulkan
+cmake --build build/macos-vulkan --target z_generals
+./scripts/build/macos/deploy-macos-zh.sh
+```
+
+The last command copies the build to `~/GeneralsX/GeneralsZH`, which must hold your own Zero Hour files.
+
+The build downloads DXVK 2.6 (GeneralsX fork) and applies `cmake/patches/dxvk/generalsx-modern.patch`, which lets the game use Shader Model 3 and the wrapped Direct3D 9 device.
+
+## Build for Windows
+
+Cross-compiled with MinGW-w64 in Docker:
+
+```bash
+./scripts/build/linux/docker-build-mingw-zh.sh mingw-w64-i686 z_generals
+
+git clone --recursive https://github.com/generalsx-project/dxvk.git ../generalsx-dxvk
+git -C ../generalsx-dxvk checkout f66da559fd48cd55ddfebca38ed0f708c0f76a24
+git -C ../generalsx-dxvk apply "$PWD/cmake/patches/dxvk/generalsx-modern.patch"
+DXVK_DIR=../generalsx-dxvk ./scripts/build/linux/docker-build-mingw-dxvk.sh 32
+```
+
+Copy `GeneralsXZH.exe`, `generalsx.big`, both DXVK files (`d3d8.dll`, `d3d9.dll`) and `resources/dxvk/dxvk.conf` into a **copy** of your Zero Hour folder. The modern look needs this DXVK and a driver with Vulkan 1.3.
+
+## Shaders
+
+The HLSL sources are in `Core/GameEngineDevice/Shaders/hlsl`. The compiled bytecode is checked in; `scripts/tooling/compile_shaders.sh` rebuilds it.
+
+## Credits
+
+- Based on [GeneralsX](https://github.com/fbraz3/GeneralsX) by fbraz3 and contributors, commit `a7d9c553`. GeneralsX Modern is a separate project; please do not send its bugs to them.
+- [TheSuperHackers/GeneralsGameCode](https://github.com/TheSuperHackers/GeneralsGameCode), on which GeneralsX builds, and [Fighter19](https://github.com/Fighter19) and [feliwir](https://github.com/feliwir) for earlier porting work
+- [DXVK](https://github.com/doitsujin/dxvk) and [MoltenVK](https://github.com/KhronosGroup/MoltenVK)
+- [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) for the HUD upscaler model
+- Westwood Studios and Electronic Arts for the game and for releasing its source code
+
+## License
+
+GPL v3 with additional terms from Electronic Arts, see [LICENSE.md](LICENSE.md). Changed files carry dated `GeneralsX @...` comments. Other licenses lie next to the parts they cover.
