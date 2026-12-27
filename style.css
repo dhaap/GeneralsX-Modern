@@ -25,3 +25,4 @@ footer button { font: inherit; color: inherit; text-shadow: inherit; background:
 footer button:hover, footer button:focus-visible { color: #bfff2b; outline: 0; }
 @media (max-width: 640px) { main { margin-inline: auto; padding-top: 3vh; } }
 @media (max-height: 640px) { main { padding-top: 16px; gap: 8px; } .b { padding-block: 7px; } }
+.ea { padding: 8px 16px; text-align: center; font-size: 14px; background: #000a; }
