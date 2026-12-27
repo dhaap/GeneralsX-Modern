@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#000000">
 <link rel="canonical" href="https://gxremaster.com/">
 <link rel="icon" href="icon.png">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style-2.css">
 </head>
 <body>
 <video id="bg" autoplay muted loop playsinline preload="auto" poster="media/poster.jpg" aria-hidden="true" tabindex="-1"></video>
@@ -97,9 +97,11 @@
 </main>
 <footer>Unofficial fan project, not made or endorsed by EA <button id="motion" type="button">Pause video</button><button id="rec" type="button" hidden>Recording: off</button></footer>
 <dialog id="ask" aria-labelledby="ask-q" aria-describedby="ask-more" tabindex="-1">
+	<div>
 	<p id="ask-q">This site counts visits. If you press OK, it also records how you move, touch and scroll here, to train my own bot-detection product.</p>
 	<p class="small" id="ask-new" hidden>You said OK before. I would now also record the size and pressure of your touch and which site you came from. Recording is paused until you answer. No thanks also deletes your earlier data.</p>
 	<p class="small" id="ask-more">The download works either way. OK is for adults only.</p>
+	</div>
 	<div class="two">
 		<button id="ask-yes" type="button">OK</button>
 		<button id="ask-no" type="button">No thanks</button>
@@ -108,8 +110,9 @@
 		<summary>Details</summary>
 		<dl>
 			<dt>Who</dt><dd>Daniyal Haapaniemi, <a href="mailto:generalsxmodern@icloud.com">generalsxmodern@icloud.com</a>. I decide how the data is used (data controller).</dd>
-			<dt>What</dt><dd>Where and when you move, touch, click and scroll on this page, how large and how firm each touch is if your browser tells it, which part of the page is open, and when you leave the tab and come back. Which site the link you followed was on, for example Reddit, if the link or your browser tells it, but not the address. Window size, screen sharpness, touch support, browser, system, language, signs of automation, and technical details of how your browser opens the connection. No names and nothing you type. Of your IP address I store only a hash of its network part.</dd>
-			<dt>Before you answer</dt><dd>The page tells the server that this question was shown, and then which button you pressed. I keep only daily totals of these, to see how many people say OK, for at most 12 months. They have no ID and no IP address.</dd>
+			<dt>What</dt><dd>Where and when you move, touch, click and scroll on this page, how large and how firm each touch is if your browser tells it, which part of the page is open, and when you leave the tab and come back. Which site the link you followed was on, for example Reddit, if the link or your browser tells it, but not the address. Window size, screen sharpness, touch support, browser, system, language, signs of automation, and technical details of how your browser opens the connection. No names and nothing you type.</dd>
+			<dt>Your IP address</dt><dd>Not stored, whichever button you press. Like every website, the server sees it when you connect. It keeps it in memory for about an hour, only to stop floods of requests. GitHub sees it too, because the videos on this page, including the background, and the downloads come from there.</dd>
+			<dt>If you don't press OK</dt><dd>Nothing you do on the page is recorded. The server only keeps daily totals: how often the page was opened, how often this question was shown, and how many pressed OK or No thanks. The totals are kept for at most 12 months and contain no ID or IP address.</dd>
 			<dt>Why</dt><dd>To train and test my own security product, which tells people from bots. The site you came from tells me which groups my data comes from. I plan to sell the product. I do not sell the data.</dd>
 			<dt>Where</dt><dd>On a server I rent from Hetzner in the EU. I also analyse it with Anthropic's cloud service, possibly outside the EU.</dd>
 			<dt>How long</dt><dd>At most 12 months. A model trained on it can stay in use longer.</dd>
