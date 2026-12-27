@@ -36,3 +36,6 @@ footer button:hover, footer button:focus-visible { color: #bfff2b; outline: 0; }
 .two button:hover, .two button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 #ask summary { cursor: pointer; font-size: 14px; text-decoration: underline; } #ask dl { margin-top: 10px; font-size: 14px; } #ask a { color: #bfff2b; } #ask-id { overflow-wrap: anywhere; }
 .gh { width: 20px; height: 20px; margin-right: 10px; vertical-align: -3px; fill: currentColor; }
+button.b { width: 100%; border: 0; font-family: inherit; cursor: pointer; }
+#send { background: #8a3d00; }
+#send[hidden] { display: none; }

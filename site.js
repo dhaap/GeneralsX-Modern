@@ -21,7 +21,7 @@ const show = (focus) => {
 	document.querySelectorAll('.panel').forEach((p) => { p.hidden = sub ? p !== page : p.id !== 'menu'; });
 	if (id !== 'trailer') tv.pause(); else if (!bg.paused) bg.pause();
 	if (id !== 'trailer' && wanted && bg.paused && bg.autoplay) bg.play().catch(() => {});
-	if (focus) (sub ? page.querySelector('.b') : last || $('#menu .b')).focus({ preventScroll: true });
+	if (focus) (sub ? page.querySelector('.b') : last || $('#menu .b:not([hidden])')).focus({ preventScroll: true });
 	if (focus) scrollTo(0, 0);
 };
 document.querySelectorAll('[data-open]').forEach((a) => a.addEventListener('click', () => { last = a; if (a.dataset.open === 'trailer') tv.play().catch(() => {}); }));
@@ -32,3 +32,14 @@ show(false);
 
 // The visitor's own system first
 if (/Windows/.test(navigator.userAgent)) $('#menu').prepend($('[data-os=win]'));
+
+// A phone cannot install the mod, so offer to send the page to a computer
+if (matchMedia('(hover: none) and (pointer: coarse)').matches) {
+	const send = $('#send'), url = location.origin + location.pathname, title = 'GeneralsX Modern';
+	$('#menu').prepend(send); send.hidden = false;
+	send.onclick = async () => {
+		if (navigator.share) { try { await navigator.share({ title, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+		try { await navigator.clipboard.writeText(url); send.textContent = 'Link copied'; setTimeout(() => { send.textContent = 'Send link to my computer'; }, 3000); }
+		catch { location.href = 'mailto:?subject=' + encodeURIComponent(title) + '&body=' + encodeURIComponent(url); }
+	};
+}
