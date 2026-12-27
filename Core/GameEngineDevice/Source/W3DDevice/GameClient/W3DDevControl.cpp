@@ -636,12 +636,8 @@ bool execute(const DevCmd &c)
 			TheGameEngine->setQuitting(TRUE);
 		return true;
 	}
-	// the rest needs a running game
-	if (!inGame())
-	{
-		ack(c.id, "error: not in game");
-		return true;
-	}
+	// GeneralsX @feature dhaap 27/12/2026 mouse / key work in the shell too (main menu and its windows), so they come before
+	// the "needs a running game" check
 	// GeneralsX @feature dhaap 25/12/2026 HUD checks through the game's own input path (SDL event queue -> SDL3Mouse / SDL3Keyboard ->
 	// message stream -> window manager): "mouse move|down|up|click|rclick x y" in game pixels, "key <SDL key name> [down|up]"
 	if (op == "mouse")
@@ -680,6 +676,12 @@ bool execute(const DevCmd &c)
 			ok = devKey(code, up != 0);
 		}
 		ack(c.id, ok ? "ok" : "error: usage key <SDL key name> [down|up]");
+		return true;
+	}
+	// the rest needs a running game
+	if (!inGame())
+	{
+		ack(c.id, "error: not in game");
 		return true;
 	}
 	// "ui [window name ...]": screen rects (x,y,w,h), hidden / enabled state and the selection count

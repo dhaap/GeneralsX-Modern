@@ -1228,6 +1228,15 @@ target_link_libraries(corei_gameengine_public INTERFACE
     $<$<BOOL:${SAGE_USE_GAMESPY}>:gamespy::gamespy>
     stlport
 )
+# GeneralsX @feature dhaap 27/12/2026 Mod version header (GENERALSX_MODERN_VERSION from the top CMakeLists.txt). A generated
+# header instead of a compile definition: a version bump recompiles only the files that include it.
+configure_file(
+    ${CMAKE_CURRENT_SOURCE_DIR}/Include/Common/GeneralsXModernVersion.h.in
+    ${CMAKE_CURRENT_BINARY_DIR}/generated/Common/GeneralsXModernVersion.h
+    @ONLY
+)
+target_include_directories(corei_gameengine_public INTERFACE ${CMAKE_CURRENT_BINARY_DIR}/generated)
+
 # GeneralsX @feature BenderAI 21/04/2026 UpdateChecker shared implementation (SAGE_UPDATE_CHECK builds only)
 # Compiled into both g_gameengine and z_gameengine via INTERFACE source propagation.
 # SDL3::SDL3 is added as a public dependency so that MainMenu.cpp (which calls SDL_OpenURL)

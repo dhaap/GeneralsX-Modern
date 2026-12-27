@@ -18,19 +18,23 @@
 
 // FILE: UpdateChecker.cpp ////////////////////////////////////////////////
 // GeneralsX @feature BenderAI 21/04/2026 Non-blocking update checker via
-// GitHub Releases API. Only active for tagged release builds with SAGE_USE_SDL3.
+// GitHub Releases API. Only active for builds with SAGE_UPDATE_CHECK.
+// GeneralsX @feature dhaap 27/12/2026 Repointed to the GeneralsX Modern repository; numeric version comparison with
+// the built-in mod version instead of commit dates; release list for the Versions window.
 
 #ifdef SAGE_UPDATE_CHECK
 
 #include "Common/UpdateChecker.h"
+#include "Common/GeneralsXModernVersion.h"
 #include "Common/GlobalData.h"
-
-#include "gitinfo.h"
 
 #include <SDL3/SDL.h>
 #include <curl/curl.h>
 
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <algorithm>
 #include <string>
 
 // ---------------------------------------------------------------------------
@@ -45,124 +49,129 @@ static SDL_AtomicInt s_done      = {1};
 static SDL_AtomicInt s_hasUpdate = {0};
 static char          s_latestTag[128] = {0};
 
-// ---------------------------------------------------------------------------
-// GitHub API endpoint for latest release
-// ---------------------------------------------------------------------------
+// release list (Versions window)
+enum { MAX_RELEASES = 64 };
+static SDL_AtomicInt              s_listState = {UpdateChecker::LIST_IDLE};
+static UpdateChecker::ReleaseInfo s_releases[MAX_RELEASES];
+static int                        s_releaseCount = 0;
+static bool                       s_curlReady = false;
+
 const char* UpdateChecker::getReleasesUrl()
 {
-    return "https://api.github.com/repos/fbraz3/GeneralsX/releases/latest";
+    return GENERALSX_MODERN_LATEST_URL;
+}
+
+const char* UpdateChecker::getAllReleasesUrl()
+{
+    return GENERALSX_MODERN_RELEASES_URL;
+}
+
+const char* UpdateChecker::getInstalledVersion()
+{
+    return GENERALSX_MODERN_VERSION;
+}
+
+void UpdateChecker::openUrl(const char* url)
+{
+    if (!url || !url[0])
+        return;
+    const char* dev = SDL_getenv("GX_DEV");
+    const bool logOnly = dev && dev[0] == '1' && SDL_getenv("GX_NO_BROWSER") != nullptr;
+    fprintf(stderr, "[UpdateChecker] open %s%s\n", url, logOnly ? " (GX_NO_BROWSER: not opened)" : "");
+    fflush(stderr);
+    if (!logOnly)
+        SDL_OpenURL(url);
+}
+
+// ---------------------------------------------------------------------------
+// "v1.10.0" / "1.10" -> up to four numbers; anything after them (e.g. "-beta") is ignored
+// ---------------------------------------------------------------------------
+static void parseVersion(const char* s, long out[4])
+{
+    out[0] = out[1] = out[2] = out[3] = 0;
+    if (!s)
+        return;
+    if (*s == 'v' || *s == 'V')
+        ++s;
+    for (int i = 0; i < 4; ++i)
+    {
+        if (*s < '0' || *s > '9')
+            return;
+        char* end = nullptr;
+        out[i] = strtol(s, &end, 10);
+        s = end;
+        if (*s != '.')
+            return;
+        ++s;
+    }
+}
+
+int UpdateChecker::compareVersions(const char* a, const char* b)
+{
+    long va[4], vb[4];
+    parseVersion(a, va);
+    parseVersion(b, vb);
+    for (int i = 0; i < 4; ++i)
+    {
+        if (va[i] != vb[i])
+            return va[i] < vb[i] ? -1 : 1;
+    }
+    return 0;
+}
+
+// A tag we are willing to show and to put into a URL: starts like a version, plain characters only.
+static bool isSaneTag(const char* tag)
+{
+    const char* s = tag;
+    if (*s == 'v' || *s == 'V')
+        ++s;
+    if (*s < '0' || *s > '9')
+        return false;
+    for (s = tag; *s; ++s)
+    {
+        const char c = *s;
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' || c == '-' || c == '_'))
+            return false;
+    }
+    return (s - tag) < 48;
 }
 
 // ---------------------------------------------------------------------------
 // libcurl write callback: accumulates response body into a std::string*
 // ---------------------------------------------------------------------------
+struct ResponseBody
+{
+    std::string text;
+    size_t      limit;
+};
+
 static size_t curlWriteCallback(char* ptr, size_t size, size_t nmemb, void* userdata)
 {
-    std::string* body = static_cast<std::string*>(userdata);
+    ResponseBody* body = static_cast<ResponseBody*>(userdata);
     const size_t total = size * nmemb;
-    // Guard against enormous responses (GitHub API is < 32 KB in practice)
-    if (body->size() + total > 65536)
+    // Guard against enormous responses
+    if (body->text.size() + total > body->limit)
         return 0; // signal error to curl
-    body->append(ptr, total);
+    body->text.append(ptr, total);
     return total;
 }
 
 // ---------------------------------------------------------------------------
-// Published-date extractor: parses "published_at": "VALUE" from JSON.
-// Returns the ISO-8601 datetime string (e.g. "2026-04-01T12:00:00Z").
+// HTTP GET with short timeouts. Runs on a background thread only.
 // ---------------------------------------------------------------------------
-static bool extractPublishedAt(const std::string& json, char* outDate, int outDateSize)
+static bool httpGet(const char* url, size_t limit, std::string& out)
 {
-    const char* key = "\"published_at\"";
-    const char* pos = strstr(json.c_str(), key);
-    if (!pos)
-        return false;
-
-    pos += strlen(key);
-    while (*pos == ' ' || *pos == '\t' || *pos == ':')
-        ++pos;
-    if (*pos != '"')
-        return false;
-    ++pos;
-
-    int i = 0;
-    while (*pos && *pos != '"' && i < outDateSize - 1)
-        outDate[i++] = *pos++;
-    outDate[i] = '\0';
-    return i > 0;
-}
-
-// ---------------------------------------------------------------------------
-// Parse ISO-8601 UTC datetime "YYYY-MM-DDTHH:MM:SSZ" into time_t.
-// Returns -1 on parse failure.
-// ---------------------------------------------------------------------------
-static time_t parseISO8601(const char* s)
-{
-    struct tm t = {};
-    // sscanf is portable and avoids strptime (not available on all platforms)
-    if (sscanf(s, "%d-%d-%dT%d:%d:%dZ",
-               &t.tm_year, &t.tm_mon, &t.tm_mday,
-               &t.tm_hour, &t.tm_min, &t.tm_sec) != 6)
-        return (time_t)-1;
-    t.tm_year -= 1900;
-    t.tm_mon  -= 1;
-    t.tm_isdst = 0;
-#if defined(_WIN32)
-    return _mkgmtime(&t);
-#else
-    return timegm(&t);
-#endif
-}
-
-// ---------------------------------------------------------------------------
-// Simple tag_name extractor: parses "tag_name": "VALUE" from JSON response.
-// No external JSON library required.
-// ---------------------------------------------------------------------------
-static bool extractTagName(const std::string& json, char* outTag, int outTagSize)
-{
-    // Look for "tag_name":"VALUE" or "tag_name": "VALUE"
-    const char* key = "\"tag_name\"";
-    const char* pos = strstr(json.c_str(), key);
-    if (!pos)
-        return false;
-
-    pos += strlen(key);
-
-    // Skip whitespace and colon
-    while (*pos == ' ' || *pos == '\t' || *pos == ':' || *pos == ' ')
-        ++pos;
-
-    if (*pos != '"')
-        return false;
-    ++pos; // skip opening quote
-
-    int i = 0;
-    while (*pos && *pos != '"' && i < outTagSize - 1)
-    {
-        outTag[i++] = *pos++;
-    }
-    outTag[i] = '\0';
-    return i > 0;
-}
-
-// ---------------------------------------------------------------------------
-// Background thread: performs HTTP GET and fills s_latestTag
-// ---------------------------------------------------------------------------
-static int SDLCALL threadFunc(void* /*userData*/)
-{
-    std::string responseBody;
-
     CURL* curl = curl_easy_init();
     if (!curl)
-    {
-        SDL_SetAtomicInt(&s_done, 1);
-        return 0;
-    }
+        return false;
 
-    curl_easy_setopt(curl, CURLOPT_URL, UpdateChecker::getReleasesUrl());
-    curl_easy_setopt(curl, CURLOPT_USERAGENT, "GeneralsX/update-checker");
+    ResponseBody body;
+    body.limit = limit;
+
+    curl_easy_setopt(curl, CURLOPT_URL, url);
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, "GeneralsX-Modern/update-checker");
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curlWriteCallback);
-    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &responseBody);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &body);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 8L);         // total timeout (s)
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 5L);  // connect timeout (s)
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
@@ -177,93 +186,100 @@ static int SDLCALL threadFunc(void* /*userData*/)
     headers = curl_slist_append(headers, "X-GitHub-Api-Version: 2022-11-28");
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
 
-    CURLcode res = curl_easy_perform(curl);
+    const CURLcode res = curl_easy_perform(curl);
+    long status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
 
     curl_slist_free_all(headers);
     curl_easy_cleanup(curl);
 
-    fprintf(stderr, "[UpdateChecker] curl_easy_perform returned %d. Response length=%zu\n", (int)res, responseBody.length());
-    fflush(stderr);
-
-    if (res != CURLE_OK)
+    if (res != CURLE_OK || status != 200)
     {
-        // Network error: fail silently
-        SDL_SetAtomicInt(&s_done, 1);
-        return 0;
+        // Network error, rate limit, no release yet: fail silently (one line in the log)
+        fprintf(stderr, "[UpdateChecker] request failed (curl %d, http %ld)\n", (int)res, status);
+        return false;
     }
+    out.swap(body.text);
+    return true;
+}
 
+// ---------------------------------------------------------------------------
+// Minimal JSON helpers (no external JSON library required): the string value of "key" at or after pos.
+// Returns the position after the value, or nullptr.
+// ---------------------------------------------------------------------------
+static const char* extractString(const char* pos, const char* limit, const char* key, char* out, int outSize)
+{
+    const char* p = strstr(pos, key);
+    if (!p || (limit && p >= limit))
+        return nullptr;
+    p += strlen(key);
+    while (*p == ' ' || *p == '\t' || *p == ':')
+        ++p;
+    if (*p != '"')
+        return nullptr;
+    ++p; // skip opening quote
+
+    int i = 0;
+    while (*p && *p != '"' && i < outSize - 1)
+        out[i++] = *p++;
+    out[i] = '\0';
+    return i > 0 ? p : nullptr;
+}
+
+// true when "key": true is found in [pos, limit)
+static bool boolAfter(const char* pos, const char* limit, const char* key)
+{
+    const char* p = strstr(pos, key);
+    if (!p || (limit && p >= limit))
+        return false;
+    p += strlen(key);
+    while (*p == ' ' || *p == '\t' || *p == ':')
+        ++p;
+    return strncmp(p, "true", 4) == 0;
+}
+
+// ---------------------------------------------------------------------------
+// GX_DEV=1 GX_UPDATE_TEST_LATEST=v9.9.9: pretend that tag is the newest release (no network). Development only.
+// ---------------------------------------------------------------------------
+static const char* devTestLatestTag()
+{
+    const char* dev = SDL_getenv("GX_DEV");
+    if (!dev || dev[0] != '1')
+        return nullptr;
+    const char* tag = SDL_getenv("GX_UPDATE_TEST_LATEST");
+    return (tag && isSaneTag(tag)) ? tag : nullptr;
+}
+
+// ---------------------------------------------------------------------------
+// Background thread: performs HTTP GET and fills s_latestTag
+// ---------------------------------------------------------------------------
+static int SDLCALL threadFunc(void* /*userData*/)
+{
     char latestTag[128] = {0};
-    if (!extractTagName(responseBody, latestTag, sizeof(latestTag)))
-    {
-        fprintf(stderr, "[UpdateChecker] Failed to extract tag_name from response. Response Body (truncated):\n%.256s\n", responseBody.c_str());
-        fflush(stderr);
-        SDL_SetAtomicInt(&s_done, 1);
-        return 0;
-    }
-    
-    fprintf(stderr, "[UpdateChecker] Extracted remote latestTag='%s'\n", latestTag);
-    fflush(stderr);
 
-    // Compare publication date of the remote release against the local build's
-    // commit timestamp. Date comparison is tag-format-agnostic: it works for
-    // "GeneralsX-Beta-3", "v1.0.0", or any future scheme without modification.
-    // In force mode: any non-empty response is treated as "update available".
-    const bool forceCheck = SDL_getenv("GENERALS_FORCE_UPDATE_CHECK") != nullptr;
-
-    bool hasUpdate = false;
-    if (forceCheck)
+    if (const char* testTag = devTestLatestTag())
     {
-        hasUpdate = latestTag[0] != '\0';
-        fprintf(stderr, "[UpdateChecker] forceCheck is true. hasUpdate=%d\n", (int)hasUpdate);
-        fflush(stderr);
+        strncpy(latestTag, testTag, sizeof(latestTag) - 1);
     }
     else
     {
-        // First check if the tag matches exactly. If it does, we are definitely on the latest version.
-        if (GitTag[0] != '\0' && strcmp(latestTag, GitTag) == 0)
+        std::string responseBody;
+        if (!httpGet(GENERALSX_MODERN_API_LATEST, 256 * 1024, responseBody) ||
+            !extractString(responseBody.c_str(), nullptr, "\"tag_name\"", latestTag, sizeof(latestTag)) ||
+            !isSaneTag(latestTag))
         {
-            hasUpdate = false;
-            fprintf(stderr, "[UpdateChecker] Local tag matches remote tag precisely ('%s'). No update.\n", GitTag);
-            fflush(stderr);
-        }
-        else
-        {
-            const bool hasCommitTimestamp = GitCommitTimeStamp > 0;
-            char publishedAt[64] = {0};
-            if (hasCommitTimestamp && extractPublishedAt(responseBody, publishedAt, sizeof(publishedAt)))
-            {
-                time_t remoteTime = parseISO8601(publishedAt);
-                fprintf(stderr, "[UpdateChecker] Extracted published_at='%s' (parsed %lld). Local commit time=%lld\n", publishedAt, (long long)remoteTime, (long long)GitCommitTimeStamp);
-                fflush(stderr);
-                
-                // Signal update only when the remote release was published strictly
-                // AFTER the commit this binary was built from.
-                if (remoteTime != (time_t)-1 && remoteTime > GitCommitTimeStamp)
-                {
-                    hasUpdate = true;
-                    fprintf(stderr, "[UpdateChecker] Remote release is newer based on timestamp!\n");
-                    fflush(stderr);
-                }
-                else
-                {
-                    fprintf(stderr, "[UpdateChecker] Remote release is NOT newer based on timestamp.\n");
-                    fflush(stderr);
-                }
-            }
-            else if (GitTag[0] != '\0')
-            {
-                // No usable published_at comparison; fall back to tag string comparison.
-                hasUpdate = (strcmp(latestTag, GitTag) != 0);
-                fprintf(stderr, "[UpdateChecker] No valid published_at found or no local timestamp. Falling back to tag string diff. hasUpdate=%d\n", (int)hasUpdate);
-                fflush(stderr);
-            }
-            else
-            {
-                fprintf(stderr, "[UpdateChecker] No local tag and no usable timestamp. Cannot determine update reliably. Assuming hasUpdate=false\n");
-                fflush(stderr);
-            }
+            SDL_SetAtomicInt(&s_done, 1);
+            return 0;
         }
     }
+
+    // In force mode: any release is treated as "update available".
+    const bool forceCheck = SDL_getenv("GENERALS_FORCE_UPDATE_CHECK") != nullptr;
+    const bool hasUpdate = forceCheck || UpdateChecker::compareVersions(latestTag, GENERALSX_MODERN_VERSION) > 0;
+
+    fprintf(stderr, "[UpdateChecker] latest release %s, installed %s: %s\n", latestTag, GENERALSX_MODERN_VERSION,
+            hasUpdate ? "update available" : "up to date");
+    fflush(stderr);
 
     if (hasUpdate)
     {
@@ -276,6 +292,18 @@ static int SDLCALL threadFunc(void* /*userData*/)
     return 0;
 }
 
+static void initCurlOnce()
+{
+    // Must be called once on the main thread before any curl handle is created.
+    // curl_global_cleanup() is intentionally omitted: the game process handles
+    // cleanup on exit and there is no safe single-owner shutdown hook here.
+    if (!s_curlReady)
+    {
+        curl_global_init(CURL_GLOBAL_DEFAULT);
+        s_curlReady = true;
+    }
+}
+
 // ---------------------------------------------------------------------------
 // UpdateChecker::start
 // ---------------------------------------------------------------------------
@@ -285,77 +313,20 @@ void UpdateChecker::start()
     if (s_thread != nullptr)
         return;
 
-    // GeneralsX @bugfix GitHubCopilot 07/05/2026 Accept clean release builds that
-    // provide either an exact tag OR a valid commit timestamp (tag may be empty in
-    // some packaged CI contexts even when the binary is a real release artifact).
-    // Set env var GENERALS_FORCE_UPDATE_CHECK=1 to bypass release guards (for testing).
-    const bool forceCheck = SDL_getenv("GENERALS_FORCE_UPDATE_CHECK") != nullptr;
-    
-    fprintf(stderr, "[UpdateChecker] start() called. GitTag='%s', GitCommitTimeStamp=%lld, GitUncommittedChanges=%d, forceCheck=%d\n", GitTag, (long long)GitCommitTimeStamp, (int)GitUncommittedChanges, (int)forceCheck);
-    fflush(stderr);
-    
-    if (!forceCheck)
-    {
-        const bool hasTag = (GitTag[0] != '\0');
-        const bool hasCommitTimestamp = (GitCommitTimeStamp > 0);
-        if (!hasTag && !hasCommitTimestamp)
-        {
-            fprintf(stderr, "[UpdateChecker] start() aborted. hasTag=%d, hasCommitTimestamp=%d\n", (int)hasTag, (int)hasCommitTimestamp);
-            fflush(stderr);
-            return;
-        }
-    }
-
     // Respect the user opt-out setting
     if (TheGlobalData && !TheGlobalData->m_checkForUpdates)
     {
-        fprintf(stderr, "[UpdateChecker] start() aborted. User opted out of updates in settings.\n");
+        fprintf(stderr, "[UpdateChecker] skipped: update check is turned off in the settings\n");
         fflush(stderr);
         return;
     }
-
-#if defined(NGMP_DEFAULT_HOST)
-    // In local development environments, skip update check
-    std::string ngmpHost = NGMP_DEFAULT_HOST;
-    if (ngmpHost == "localhost" || ngmpHost == "127.0.0.1" ||
-        ngmpHost.rfind("192.168.", 0) == 0 ||
-        ngmpHost.rfind("10.", 0) == 0 ||
-        ngmpHost.rfind("172.16.", 0) == 0 ||
-        ngmpHost.rfind("172.17.", 0) == 0 ||
-        ngmpHost.rfind("172.18.", 0) == 0 ||
-        ngmpHost.rfind("172.19.", 0) == 0 ||
-        ngmpHost.rfind("172.20.", 0) == 0 ||
-        ngmpHost.rfind("172.21.", 0) == 0 ||
-        ngmpHost.rfind("172.22.", 0) == 0 ||
-        ngmpHost.rfind("172.23.", 0) == 0 ||
-        ngmpHost.rfind("172.24.", 0) == 0 ||
-        ngmpHost.rfind("172.25.", 0) == 0 ||
-        ngmpHost.rfind("172.26.", 0) == 0 ||
-        ngmpHost.rfind("172.27.", 0) == 0 ||
-        ngmpHost.rfind("172.28.", 0) == 0 ||
-        ngmpHost.rfind("172.29.", 0) == 0 ||
-        ngmpHost.rfind("172.30.", 0) == 0 ||
-        ngmpHost.rfind("172.31.", 0) == 0)
-    {
-        fprintf(stderr, "[UpdateChecker] start() aborted. Running in local development environment (%s).\n", ngmpHost.c_str());
-        fflush(stderr);
-        SDL_SetAtomicInt(&s_done, 1);
-        return;
-    }
-#endif
 
     SDL_SetAtomicInt(&s_done, 0);
     SDL_SetAtomicInt(&s_hasUpdate, 0);
     s_latestTag[0] = '\0';
 
-    // Must be called once on the main thread before any curl handle is created.
-    // curl_global_cleanup() is intentionally omitted: the game process handles
-    // cleanup on exit and there is no safe single-owner shutdown hook here.
-    curl_global_init(CURL_GLOBAL_DEFAULT);
+    initCurlOnce();
 
-    fprintf(stderr, "[UpdateChecker] Launching background thread to check %s\n", UpdateChecker::getReleasesUrl());
-    fflush(stderr);
-    
     s_thread = SDL_CreateThread(threadFunc, "UpdateChecker", nullptr);
     if (!s_thread)
     {
@@ -398,6 +369,107 @@ bool UpdateChecker::hasUpdate()
 const char* UpdateChecker::getLatestTag()
 {
     return s_latestTag;
+}
+
+// ---------------------------------------------------------------------------
+// Release list
+// ---------------------------------------------------------------------------
+static bool releaseNewerFirst(const UpdateChecker::ReleaseInfo& a, const UpdateChecker::ReleaseInfo& b)
+{
+    return UpdateChecker::compareVersions(a.tag, b.tag) > 0;
+}
+
+// Background thread: fetches the releases and fills s_releases. The main thread does not read the array while
+// the state is LIST_LOADING.
+static int SDLCALL listThreadFunc(void* /*userData*/)
+{
+    std::string json;
+    // GX_DEV=1 GX_UPDATE_TEST_OFFLINE=1: behave as without a network (development only)
+    const char* dev = SDL_getenv("GX_DEV");
+    const bool testOffline = dev && dev[0] == '1' && SDL_getenv("GX_UPDATE_TEST_OFFLINE") != nullptr;
+    if (testOffline || !httpGet(GENERALSX_MODERN_API_RELEASES, 2 * 1024 * 1024, json))
+    {
+        SDL_SetAtomicInt(&s_listState, UpdateChecker::LIST_FAILED);
+        return 0;
+    }
+
+    // Every release object has exactly one "tag_name"; "prerelease", "draft" and "published_at" follow it inside
+    // the same object (assets and author objects have none of these keys).
+    int count = 0;
+    const char* pos = json.c_str();
+    while (count < MAX_RELEASES)
+    {
+        UpdateChecker::ReleaseInfo info;
+        memset(&info, 0, sizeof(info));
+        const char* after = extractString(pos, nullptr, "\"tag_name\"", info.tag, sizeof(info.tag));
+        if (!after)
+            break;
+        const char* next = strstr(after, "\"tag_name\"");
+        pos = after;
+
+        if (!isSaneTag(info.tag))
+            continue;
+        if (boolAfter(after, next, "\"draft\""))
+            continue;
+        info.prerelease = boolAfter(after, next, "\"prerelease\"");
+        char published[40] = {0};
+        if (extractString(after, next, "\"published_at\"", published, sizeof(published)) && strlen(published) >= 10)
+        {
+            memcpy(info.published, published, 10); // YYYY-MM-DD
+            info.published[10] = '\0';
+        }
+        snprintf(info.url, sizeof(info.url), "%s/tag/%s", GENERALSX_MODERN_RELEASES_URL, info.tag);
+        info.installed = UpdateChecker::compareVersions(info.tag, GENERALSX_MODERN_VERSION) == 0;
+        s_releases[count++] = info;
+    }
+
+    if (count == 0)
+    {
+        SDL_SetAtomicInt(&s_listState, UpdateChecker::LIST_FAILED);
+        return 0;
+    }
+
+    std::stable_sort(s_releases, s_releases + count, releaseNewerFirst);
+    s_releaseCount = count;
+    fprintf(stderr, "[UpdateChecker] release list: %d releases, newest %s\n", count, s_releases[0].tag);
+    fflush(stderr);
+    SDL_SetAtomicInt(&s_listState, UpdateChecker::LIST_READY);
+    return 0;
+}
+
+void UpdateChecker::requestReleaseList()
+{
+    if (SDL_GetAtomicInt(&s_listState) == LIST_LOADING)
+        return;
+
+    initCurlOnce();
+    s_releaseCount = 0;
+    SDL_SetAtomicInt(&s_listState, LIST_LOADING);
+
+    SDL_Thread* thread = SDL_CreateThread(listThreadFunc, "UpdateCheckerList", nullptr);
+    if (!thread)
+    {
+        SDL_SetAtomicInt(&s_listState, LIST_FAILED);
+        return;
+    }
+    SDL_DetachThread(thread);
+}
+
+UpdateChecker::ListState UpdateChecker::getReleaseListState()
+{
+    return (ListState)SDL_GetAtomicInt(&s_listState);
+}
+
+int UpdateChecker::getReleaseCount()
+{
+    return getReleaseListState() == LIST_READY ? s_releaseCount : 0;
+}
+
+const UpdateChecker::ReleaseInfo* UpdateChecker::getRelease(int index)
+{
+    if (index < 0 || index >= getReleaseCount())
+        return nullptr;
+    return &s_releases[index];
 }
 
 #endif // SAGE_UPDATE_CHECK

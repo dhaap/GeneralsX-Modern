@@ -86,6 +86,7 @@
 // GeneralsX @feature BenderAI 21/04/2026 In-game update checker for tagged release builds
 #ifdef SAGE_UPDATE_CHECK
 #include "Common/UpdateChecker.h"
+#include "GameClient/GUICallbacks.h"	// GeneralsX @feature dhaap 27/12/2026 GeneralsXVersions*
 #include "GameClient/GadgetPushButton.h"
 #include <SDL3/SDL.h>
 #endif
@@ -181,6 +182,7 @@ static GameWindow *getUpdate = nullptr;
 #ifdef SAGE_UPDATE_CHECK
 static GameWindow *updateNotifyButton = nullptr;  // GeneralsX @feature BenderAI 21/04/2026 Dynamically created update notification button
 static AsciiString s_updateLatestTag;             // Tag of available update
+static GameWindow *versionsButton = nullptr;      // GeneralsX @feature dhaap 27/12/2026 Opens the Versions window (GeneralsXVersionsMenu.cpp)
 #if defined(SAGE_USE_NGMP)
 // GeneralsX @feature fbraz3 07/10/2026 Online flow update check gating and cancellation handling
 static Bool s_waitingUpdateCheckBeforeOnline = FALSE;
@@ -452,6 +454,62 @@ GameWindow *win = nullptr;
 
 }
 
+#ifdef SAGE_UPDATE_CHECK
+// GeneralsX @feature dhaap 27/12/2026 Bottom-right corner buttons of the main menu (update notice, Versions): sized for the
+// screen height so the text fits on any resolution. slot 0 is the bottom one.
+static GameWindow *createCornerButton( const char *name, const UnicodeString &text, const UnicodeString &tooltip, Int baseWidth, Int slot )
+{
+	if (!TheDisplay || !parentMainMenu || !TheWindowManager)
+		return nullptr;
+
+	Real scale = (Real)TheDisplay->getHeight() / 600.0f * 0.70f;
+	if (scale < 1.0f)
+		scale = 1.0f;
+	const Int btnW = (Int)(baseWidth * scale);
+	const Int btnH = (Int)(26 * scale);
+	const Int margin = 8;
+	// GeneralsX @feature ClaudeCode 22/11/2026 Relative to the main menu parent, which spans the UI layout rect.
+	const Int x = TheDisplay->getUILayoutWidth() - btnW - margin;
+	const Int y = TheDisplay->getHeight() - (btnH + margin) * (slot + 1);
+
+	// The look of the game's own main menu buttons (taken from Credits, as ButtonGeneralsX does); the editor's default
+	// scheme only when that button is missing.
+	WinInstanceData instData;
+	instData.init();
+	WinInstanceData *lookInst = buttonCredits ? buttonCredits->winGetInstanceData() : nullptr;
+	if (lookInst)
+	{
+		instData = *lookInst;
+		instData.m_text = nullptr;
+		instData.m_tooltip = nullptr;
+		instData.m_videoBuffer = nullptr;
+		instData.m_id = 0;
+		instData.m_tooltipString.clear();
+	}
+	else
+	{
+		BitSet(instData.m_style, GWS_PUSH_BUTTON | GWS_MOUSE_TRACK);
+	}
+	instData.m_decoratedNameString = name;
+	instData.m_textLabelString = name;
+	instData.setTooltipText(tooltip);
+
+	GameWindow *button = TheWindowManager->gogoGadgetPushButton(
+		parentMainMenu,
+		lookInst ? (WIN_STATUS_ENABLED | WIN_STATUS_IMAGE) : WIN_STATUS_ENABLED,
+		x, y, btnW, btnH,
+		&instData, nullptr, lookInst == nullptr);
+	if (button)
+	{
+		GameFont* font = TheWindowManager->winFindFont("Arial", (Int)(10 * scale), FALSE);
+		if (font)
+			button->winSetFont(font);
+		GadgetButtonSetText(button, text);
+	}
+	return button;
+}
+#endif // SAGE_UPDATE_CHECK
+
 // GeneralsX @tweak BenderAI 31/03/2026 Print fixed project watermark in optional main-menu LabelVersion widget.
 static void initLabelVersion()
 {
@@ -461,7 +519,7 @@ static void initLabelVersion()
 	if (TheVersion) {
 		creditText = TheVersion->getUnicodeProjectWatermark();
 	} else {
-		creditText.translate("GeneralsX - Multiplatform C&C Generals");
+		creditText.translate("GeneralsX Modern by dhaap - github.com/dhaap/GeneralsX-Modern");
 	}
 
 	if (labelVersion)
@@ -739,6 +797,15 @@ void MainMenuInit( WindowLayout *layout, void *userData )
 
 	initLabelVersion();
 
+#ifdef SAGE_UPDATE_CHECK
+	// GeneralsX @feature dhaap 27/12/2026 Versions: list of the published releases, switch to another one
+	if (versionsButton == nullptr)
+	{
+		versionsButton = createCornerButton("GeneralsXVersions", UnicodeString(L"Versions"),
+			UnicodeString(L"See all GeneralsX Modern versions and switch to another one."), 110, 0);
+	}
+#endif
+
 	//TheShell->registerWithAnimateManager(buttonCampaign, WIN_ANIMATION_SLIDE_LEFT, TRUE, 800);
 	//TheShell->registerWithAnimateManager(buttonSkirmish, WIN_ANIMATION_SLIDE_LEFT, TRUE, 600);
 //	TheShell->registerWithAnimateManager(buttonSinglePlayer, WIN_ANIMATION_SLIDE_LEFT, TRUE, 400);
@@ -851,6 +918,11 @@ void MainMenuShutdown( WindowLayout *layout, void *userData )
 	{
 		TheWindowManager->winDestroy(updateNotifyButton);
 		updateNotifyButton = nullptr;
+	}
+	if (versionsButton)
+	{
+		TheWindowManager->winDestroy(versionsButton);
+		versionsButton = nullptr;
 	}
 #if defined(SAGE_USE_NGMP)
 	if (s_waitingUpdateCheckBeforeOnline)
@@ -1051,46 +1123,18 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 		{
 			s_updateLatestTag = latestTag;
 
-			const Int btnW = 260;
-			const Int btnH = 26;
-			const Int margin = 8;
-			// GeneralsX @feature ClaudeCode 22/11/2026 Relative to the main menu parent, which spans the UI layout rect.
-			const Int x = TheDisplay->getUILayoutWidth()  - btnW - margin;
-			const Int y = TheDisplay->getHeight() - btnH - margin;
-
-			WinInstanceData instData;
-			instData.init();
-			BitSet(instData.m_style, GWS_PUSH_BUTTON | GWS_MOUSE_TRACK);
-
-			UnicodeString btnText;
-			btnText.format(L"Update available: %hs - click to download", latestTag);
-			instData.setTooltipText(btnText);
-
-			AsciiString labelKey = "GeneralsXUpdateNotify";
-			instData.m_textLabelString = labelKey;
-
-			updateNotifyButton = TheWindowManager->gogoGadgetPushButton(
-				parentMainMenu,
-				WIN_STATUS_ENABLED,
-				x, y, btnW, btnH,
-				&instData, nullptr, TRUE);
-
+			// GeneralsX @feature dhaap 27/12/2026 Names the mod and the new version; above the Versions button
+			UnicodeString displayText, tooltip;
+			displayText.format(L"GeneralsX Modern %hs is available", latestTag);
+			tooltip.format(L"GeneralsX Modern %hs is available (you have v%hs). Click to open the download page.",
+				latestTag, UpdateChecker::getInstalledVersion());
+			updateNotifyButton = createCornerButton("GeneralsXUpdateNotify", displayText, tooltip, 280, 1);
 			if (updateNotifyButton)
-			{
-				int baseSize = 10;
-				float scaleY = TheDisplay ? ((float)TheDisplay->getHeight() / 600.0f) : 1.0f;
-				int scaledSize = (scaleY > 1.0f) ? (int)(baseSize * scaleY * 0.70f) : baseSize;
-				if (scaledSize < baseSize) scaledSize = baseSize;
-				GameFont* font = TheWindowManager->winFindFont("Arial", scaledSize, FALSE);
-				if (font)
-					updateNotifyButton->winSetFont(font);
-
-				UnicodeString displayText;
-				displayText.format(L"Update available: %hs", latestTag);
-				GadgetButtonSetText(updateNotifyButton, displayText);
-			}
+				updateNotifyButton->winSetEnabledTextColors(GameMakeColor(255, 220, 60, 255), GameMakeColor(0, 0, 0, 255));
 		}
 	}
+
+	GeneralsXVersionsUpdate();
 
 #if defined(SAGE_USE_NGMP)
 	// GeneralsX @feature fbraz3 07/10/2026 Poll pending update check before transitioning to Online
@@ -1103,12 +1147,12 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 
 			if (UpdateChecker::hasUpdate())
 			{
-				UnicodeString msg(L"A newer version of GeneralsX is available. You must update before playing online.");
+				UnicodeString msg(L"A newer version of GeneralsX Modern is available. You must update before playing online.");
 				const char* tag = UpdateChecker::getLatestTag();
 				if (tag && tag[0] != '\0')
 				{
 					char buf[256];
-					snprintf(buf, sizeof(buf), "A newer version of GeneralsX (%s) is available. You must update before playing online.", tag);
+					snprintf(buf, sizeof(buf), "A newer version of GeneralsX Modern (%s) is available. You must update before playing online.", tag);
 					msg = NGMP::UTF8ToUnicode(buf);
 				}
 				GSMessageBoxOk(UnicodeString(L"Update Required"), msg, []() {
@@ -1796,11 +1840,11 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 				// GeneralsX @feature fbraz3 07/10/2026 Require latest game version and gate Online button until update check finishes
 				if (!NGMP::IsDevelopment()) {
 					if (UpdateChecker::hasUpdate()) {
-						UnicodeString msg(L"A newer version of GeneralsX is available. You must update before playing online.");
+						UnicodeString msg(L"A newer version of GeneralsX Modern is available. You must update before playing online.");
 						const char* tag = UpdateChecker::getLatestTag();
 						if (tag && tag[0] != '\0') {
 							char buf[256];
-							snprintf(buf, sizeof(buf), "A newer version of GeneralsX (%s) is available. You must update before playing online.", tag);
+							snprintf(buf, sizeof(buf), "A newer version of GeneralsX Modern (%s) is available. You must update before playing online.", tag);
 							msg = NGMP::UTF8ToUnicode(buf);
 						}
 						ClearGSMessageBoxes();
@@ -1892,7 +1936,7 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 			{
 #ifdef SAGE_UPDATE_CHECK
 				// GeneralsX @feature BenderAI 21/04/2026 Open GitHub releases page instead of legacy GameSpy patch download
-				SDL_OpenURL("https://github.com/fbraz3/GeneralsX/releases");
+				UpdateChecker::openUrl(UpdateChecker::getReleasesUrl());
 #elif defined(SAGE_USE_GAMESPY)
 				StartDownloadingPatches();
 #endif
@@ -1901,7 +1945,11 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 			else if( updateNotifyButton != nullptr && control == updateNotifyButton )
 			{
 				// GeneralsX @feature BenderAI 21/04/2026 Dynamic update button click -> open releases page
-				SDL_OpenURL("https://github.com/fbraz3/GeneralsX/releases");
+				UpdateChecker::openUrl(UpdateChecker::getReleasesUrl());
+			}
+			else if( versionsButton != nullptr && control == versionsButton )
+			{
+				GeneralsXVersionsOpen();
 			}
 #endif
 			else if( controlID == exitID )

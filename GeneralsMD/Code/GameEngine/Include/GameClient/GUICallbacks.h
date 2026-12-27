@@ -171,6 +171,16 @@ extern void GeneralsXMenuShutdown( WindowLayout *layout, void *userData );
 extern WindowMsgHandledType GeneralsXMenuSystem( GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2 );
 extern WindowMsgHandledType GeneralsXMenuInput( GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2 );
 
+// GeneralsX @feature dhaap 27/12/2026 Versions window of the main menu (GeneralsXVersions.wnd, SAGE_UPDATE_CHECK builds)
+#ifdef SAGE_UPDATE_CHECK
+extern void GeneralsXVersionsOpen();
+extern Bool GeneralsXVersionsIsOpen();
+extern void GeneralsXVersionsUpdate();
+extern void GeneralsXVersionsInit( WindowLayout *layout, void *userData );
+extern WindowMsgHandledType GeneralsXVersionsSystem( GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2 );
+extern WindowMsgHandledType GeneralsXVersionsInput( GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2 );
+#endif
+
 // Popup host Game Internet -----------------------------------------------------------------------------------
 extern void DifficultySelectInit( WindowLayout *layout, void *userData );
 extern WindowMsgHandledType DifficultySelectSystem( GameWindow *window, UnsignedInt msg, WindowMsgData mData1, WindowMsgData mData2 );

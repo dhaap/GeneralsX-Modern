@@ -31,6 +31,7 @@
 #include "GameClient/GameText.h"
 #include "Common/version.h"
 
+#include "Common/GeneralsXModernVersion.h"
 #include "gitinfo.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -322,18 +323,25 @@ UnicodeString Version::getUnicodeBuildUserOrGitCommitAuthorName() const
 
 UnicodeString Version::getUnicodeProductTitle() const
 {
-	// @todo Make configurable
-	return L"GeneralsX";
+	// GeneralsX @feature dhaap 27/12/2026 The product is the GeneralsX Modern mod (window title, version strings)
+	return L"GeneralsX Modern";
 }
 
 UnicodeString Version::getUnicodeProductVersion() const
 {
-	return getUnicodeGitVersion();
+	// GeneralsX @feature dhaap 27/12/2026 The mod version (GENERALSX_MODERN_VERSION) followed by the git version of the build
+	UnicodeString str;
+	str.format(L"v%hs (%s)", GENERALSX_MODERN_VERSION, getUnicodeGitVersion().str());
+	return str;
 }
 
 UnicodeString Version::getUnicodeProductAuthor() const
 {
-	return getUnicodeBuildUserOrGitCommitAuthorName();
+	// GeneralsX @feature dhaap 27/12/2026 The mod's public author account, not the build user / git commit author of the machine
+	// that built it
+	UnicodeString str;
+	str.format(L"by %hs", GENERALSX_MODERN_AUTHOR);
+	return str;
 }
 
 UnicodeString Version::getUnicodeProductString() const
@@ -455,39 +463,11 @@ UnicodeString Version::buildUnicodeGitCommitTime()
 }
 
 // GeneralsX @tweak FelipeBraz 13/09/2026 Support SemVer release tags and legacy tags in project watermark
+// GeneralsX @feature dhaap 27/12/2026 The watermark names the mod, its version (GENERALSX_MODERN_VERSION, the same string the
+// update checker compares) and its author and home: "GeneralsX Modern v1.1.0 by dhaap - github.com/dhaap/GeneralsX-Modern".
 UnicodeString Version::getUnicodeProjectWatermark() const
 {
-	char finalCredit[256];
-	char versionSuffix[128] = "";
-
-	if (GitTag && GitTag[0] != '\0')
-	{
-		const char* tagBase = GitTag;
-		if (strncmp(tagBase, "generalsx-", 10) == 0 || strncmp(tagBase, "GeneralsX-", 10) == 0)
-		{
-			tagBase += 10;
-		}
-
-		char formattedTag[128];
-		strncpy(formattedTag, tagBase, sizeof(formattedTag) - 1);
-		formattedTag[sizeof(formattedTag) - 1] = '\0';
-
-		// Preserve lowercase 'v' prefix if SemVer format like v1.0.0, or capitalize words like Beta-XX
-		if ((formattedTag[0] == 'v' || formattedTag[0] == 'V') && isdigit((unsigned char)formattedTag[1]))
-		{
-			formattedTag[0] = 'v';
-		}
-		else if (formattedTag[0] != '\0' && !isdigit((unsigned char)formattedTag[0]))
-		{
-			formattedTag[0] = toupper((unsigned char)formattedTag[0]);
-		}
-
-		snprintf(versionSuffix, sizeof(versionSuffix), " - %s", formattedTag);
-	}
-
-	snprintf(finalCredit, sizeof(finalCredit), "GeneralsX - Cross Platform C&C Generals%s", versionSuffix);
-
 	UnicodeString watermark;
-	watermark.translate(finalCredit);
+	watermark.format(L"GeneralsX Modern v%hs by %hs - %hs", GENERALSX_MODERN_VERSION, GENERALSX_MODERN_AUTHOR, GENERALSX_MODERN_HOME);
 	return watermark;
 }

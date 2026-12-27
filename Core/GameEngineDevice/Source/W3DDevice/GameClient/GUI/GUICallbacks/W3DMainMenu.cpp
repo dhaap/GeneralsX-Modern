@@ -423,7 +423,7 @@ void W3DGeneralsXCreditDraw( GameWindow *window, WinInstanceData *instData )
 	if (TheVersion) {
 		ucredit = TheVersion->getUnicodeProjectWatermark();
 	} else {
-		ucredit.translate("GeneralsX - Multiplatform C&C Generals");
+		ucredit.translate("GeneralsX Modern by dhaap - github.com/dhaap/GeneralsX-Modern");
 	}
 	instData->setText(ucredit);
 

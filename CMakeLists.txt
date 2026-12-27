@@ -119,6 +119,14 @@ include(cmake/openal.cmake)
 # miniaudio.cmake is self-guarded with if(SAGE_USE_MINIAUDIO), so this is always safe to include.
 include(cmake/miniaudio.cmake)
 
+# GeneralsX @feature dhaap 27/12/2026 Version of the GeneralsX Modern mod: the single definition. Shown in the main menu and
+# compared with the release tags (vMAJOR.MINOR.PATCH) of github.com/dhaap/GeneralsX-Modern by the update checker.
+# Release builds pass -DGENERALSX_MODERN_VERSION=<the tag without the v>.
+set(GENERALSX_MODERN_VERSION "1.1.0" CACHE STRING "GeneralsX Modern version (MAJOR.MINOR.PATCH, no leading v)")
+if(NOT GENERALSX_MODERN_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
+    message(FATAL_ERROR "GENERALSX_MODERN_VERSION must look like 1.2.3, got '${GENERALSX_MODERN_VERSION}'")
+endif()
+
 # GeneralsX @feature BenderAI 21/04/2026 libcurl for in-game update checker (SAGE_UPDATE_CHECK builds)
 # curl.cmake is self-guarded with if(SAGE_UPDATE_CHECK), so always safe to include.
 include(cmake/curl.cmake)

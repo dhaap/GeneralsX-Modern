@@ -834,7 +834,7 @@ void WOLLoginMenuUpdate( WindowLayout * layout, void *userData)
 			EnableLoginControls(TRUE);
 			// GeneralsX @feature fbraz3 07/10/2026 Handle update-required authentication failures
 			if (ev.payload == "UpdateRequired") {
-				UnicodeString msg(L"A newer version of GeneralsX is available. You must update before playing online.");
+				UnicodeString msg(L"A newer version of GeneralsX Modern is available. You must update before playing online.");
 				ClearGSMessageBoxes();
 #ifdef SAGE_UPDATE_CHECK
 				GSMessageBoxOk(UnicodeString(L"Update Required"), msg, []() {

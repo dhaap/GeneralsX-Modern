@@ -10,8 +10,9 @@ This repository holds the source code of the game and the renderer. There are no
 
 - **Mac:** download [GeneralsX-Modern-macOS.dmg](https://github.com/dhaap/GeneralsX-Modern/releases/latest/download/GeneralsX-Modern-macOS.dmg), drag the app to Applications and open it. Needs an Apple silicon Mac with macOS 26.
 - **Windows:** download and run [GeneralsX-Modern-Windows-setup.exe](https://github.com/dhaap/GeneralsX-Modern/releases/latest/download/GeneralsX-Modern-Windows-setup.exe). Needs a driver with Vulkan 1.3.
+- **Linux:** download [GeneralsX-Modern-Linux-x86_64.tar.gz](https://github.com/dhaap/GeneralsX-Modern/releases/latest/download/GeneralsX-Modern-Linux-x86_64.tar.gz), extract it and run `./install.sh`. Needs x86_64, glibc 2.39 or newer (Ubuntu 24.04, Fedora 40, SteamOS 3.6) and a driver with Vulkan 1.3.
 
-Both find your Zero Hour, or ask for its folder, and copy it to a folder of their own. The original is only read. The files are not signed, so the first start needs a confirmation: System Settings, Privacy & Security, Open Anyway on a Mac; More info, Run anyway on Windows.
+All three find your Zero Hour, or ask for its folder, and copy it to a folder of their own. The original is only read. The Mac and Windows files are not signed, so the first start needs a confirmation: System Settings, Privacy & Security, Open Anyway on a Mac; More info, Run anyway on Windows.
 
 ## What is new
 
@@ -31,7 +32,7 @@ The simulation is untouched: in our tests, replays produced the same game-logic 
 |---|---|
 | macOS, Apple Silicon | Developed and tested on an M3 Pro |
 | Windows, 32-bit build | Experimental. Tested under Wine only, not yet on a real Windows PC |
-| Linux | The base project supports it. The modern graphics have not been tested |
+| Linux, x86_64 | Experimental. Built and checked in a container, not yet tested on a Linux PC |
 
 ## Build on macOS
 
@@ -63,6 +64,14 @@ DXVK_DIR=../generalsx-dxvk ./scripts/build/linux/docker-build-mingw-dxvk.sh 32
 
 Copy `GeneralsXZH.exe`, `generalsx.big`, both DXVK files (`d3d8.dll`, `d3d9.dll`) and `resources/dxvk/dxvk.conf` into a **copy** of your Zero Hour folder. The modern look needs this DXVK and a driver with Vulkan 1.3.
 
+## Build for Linux
+
+Built in Docker on Ubuntu 24.04, together with the DXVK fork the modern look needs:
+
+```bash
+./scripts/build/linux/docker-build-linux-zh.sh linux64-deploy
+```
+
 ## Build the installers
 
 ```bash
@@ -71,13 +80,23 @@ python3 -m pip install dmgbuild
 
 ./scripts/build/windows/package-windows.sh
 ./scripts/installer/windows/build-setup.sh 1.0.0
+
+./scripts/installer/linux/build-tarball.sh 1.0.0
 ```
 
-The first makes the disk image from the macOS build. The other two make the Windows setup program from the Windows build, with NSIS in Docker.
+The first makes the disk image from the macOS build. The other two make the Windows setup program from the Windows build, with NSIS in Docker. The last packs the Linux build, its libraries and `install.sh` into one archive.
 
 ## Shaders
 
 The HLSL sources are in `Core/GameEngineDevice/Shaders/hlsl`. The compiled bytecode is checked in; `scripts/tooling/compile_shaders.sh` rebuilds it.
+
+## Community
+
+Questions, bug reports and ideas: [Discord](https://discord.gg/xdCjwvZ64t), or the [issues](https://github.com/dhaap/GeneralsX-Modern/issues) of this repository.
+
+## Author
+
+GeneralsX Modern is made by [dhaap](https://github.com/dhaap).
 
 ## Credits
 

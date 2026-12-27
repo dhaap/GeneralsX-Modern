@@ -158,6 +158,9 @@ static FunctionLexicon::TableEntry gameWinSystemTable[] =
 	{ NAMEKEY_INVALID, "DownloadMenuSystem",                 (void*)DownloadMenuSystem },
 	// GeneralsX @feature fbraz3 14/10/2026 GeneralsX options menu window callbacks
 	{ NAMEKEY_INVALID, "GeneralsXMenuSystem",                (void*)GeneralsXMenuSystem },
+#ifdef SAGE_UPDATE_CHECK
+	{ NAMEKEY_INVALID, "GeneralsXVersionsSystem",            (void*)GeneralsXVersionsSystem },	// GeneralsX @feature dhaap 27/12/2026
+#endif
 
 	{ NAMEKEY_INVALID, nullptr,                              nullptr }
 
@@ -235,6 +238,9 @@ static FunctionLexicon::TableEntry gameWinInputTable[] =
 	{ NAMEKEY_INVALID, "DownloadMenuInput",                 (void*)DownloadMenuInput },
 	// GeneralsX @feature fbraz3 14/10/2026 GeneralsX options menu input callback
 	{ NAMEKEY_INVALID, "GeneralsXMenuInput",                 (void*)GeneralsXMenuInput },
+#ifdef SAGE_UPDATE_CHECK
+	{ NAMEKEY_INVALID, "GeneralsXVersionsInput",            (void*)GeneralsXVersionsInput },	// GeneralsX @feature dhaap 27/12/2026
+#endif
 
 	{ NAMEKEY_INVALID, "IMECandidateWindowInput",           (void*)IMECandidateWindowInput },
 	{ NAMEKEY_INVALID, nullptr,                             nullptr }
@@ -303,6 +309,9 @@ static FunctionLexicon::TableEntry winLayoutInitTable[] =
 	{ NAMEKEY_INVALID, "DownloadMenuInit",              (void*)DownloadMenuInit },
 	// GeneralsX @feature fbraz3 14/10/2026 GeneralsX options menu init callback
 	{ NAMEKEY_INVALID, "GeneralsXMenuInit",                (void*)GeneralsXMenuInit },
+#ifdef SAGE_UPDATE_CHECK
+	{ NAMEKEY_INVALID, "GeneralsXVersionsInit",            (void*)GeneralsXVersionsInit },	// GeneralsX @feature dhaap 27/12/2026
+#endif
 	{ NAMEKEY_INVALID, "DifficultySelectInit",          (void*)DifficultySelectInit },
 	{ NAMEKEY_INVALID, "PopupReplayInit",               (void*)PopupReplayInit },
 

@@ -739,6 +739,7 @@ set(GAMEENGINE_SRC
     Source/GameClient/GUI/GUICallbacks/Menus/DownloadMenu.cpp
     Source/GameClient/GUI/GUICallbacks/Menus/EstablishConnectionsWindow.cpp
     Source/GameClient/GUI/GUICallbacks/Menus/GeneralsXMenu.cpp
+    Source/GameClient/GUI/GUICallbacks/Menus/GeneralsXVersionsMenu.cpp
     Source/GameClient/GUI/GUICallbacks/Menus/GeneralsXWeatherSelect.cpp
     Source/GameClient/GUI/GUICallbacks/GeneralsXGraphicsToggle.cpp
     Source/GameClient/GUI/GUICallbacks/Menus/GameInfoWindow.cpp
