@@ -9,9 +9,9 @@ h1 img { width: 100%; height: auto; filter: drop-shadow(0 2px 10px #000a); }
 .tag { text-align: center; text-wrap: balance; text-shadow: 0 1px 4px #000, 0 0 12px #000; }
 .panel { background: #0009; padding: 12px; display: grid; gap: 8px; }
 .panel[hidden] { display: none; }
-.b { display: block; padding: 11px 12px; background: #000a; color: #fff; text-align: center; text-transform: uppercase; text-decoration: none; font-size: 18px; line-height: 24px; }
-.b:hover, .b:focus-visible { background: linear-gradient(90deg, #171a5c, #2c31a6 50%, #171a5c); color: #bfff2b; outline: 0; }
-.b:active { background: #2c31a6; }
+.b { display: block; padding: 8px 12px; color: #dfe4ff; text-align: center; text-transform: uppercase; text-decoration: none; font-size: 16px; font-weight: 700; letter-spacing: .04em; line-height: 24px; text-shadow: 0 1px 0 #000, 0 0 6px #000; background: linear-gradient(#1c2679d9, #0b1045d9 48%, #050829d9); border: 1px solid #3b4bd0; box-shadow: inset 0 0 0 1px #000c, inset 0 2px 0 #7f8dff38; }
+.b:hover, .b:focus-visible { color: #fff; background: linear-gradient(#3d4ce0, #1d28a3 48%, #111873); border-color: #a3adff; box-shadow: inset 0 0 0 1px #0008, inset 0 2px 0 #c3caff66, 0 0 12px #3b4bffa0; outline: 0; }
+.b:active { background: linear-gradient(#0c1150, #1d28a3); box-shadow: inset 0 2px 6px #000c; padding-top: 9px; padding-bottom: 7px; }
 section h2 { font-size: 20px; font-weight: 400; text-transform: uppercase; text-align: center; padding: 4px 0; }
 section p, section ol, section dl { padding: 4px 6px; font-size: 15px; }
 section ol { padding-left: 26px; } section li + li { margin-top: 6px; }
@@ -24,7 +24,7 @@ footer { padding: 12px 16px; font-size: 13px; text-align: center; text-shadow: 0
 footer button { font: inherit; color: inherit; text-shadow: inherit; background: none; border: 0; padding: 4px 8px; margin-left: 8px; text-decoration: underline; cursor: pointer; }
 footer button:hover, footer button:focus-visible { color: #bfff2b; outline: 0; }
 @media (max-width: 640px) { main { margin-inline: auto; padding-top: 3vh; } }
-@media (max-height: 640px) { main { padding-top: 16px; gap: 8px; } .b { padding-block: 7px; } }
+@media (max-height: 640px) { main { padding-top: 16px; gap: 8px; } .b { padding-block: 5px; } }
 .ea { padding: 8px 16px; text-align: center; font-size: 14px; background: #000a; }
 #ask { margin: auto; width: min(440px, 100vw - 32px); max-height: calc(100svh - 32px); overflow: auto; padding: 20px; border: 1px solid #fff3; background: #111; color: #fff; outline: 0; }
 #ask::backdrop { background: #000b; }
