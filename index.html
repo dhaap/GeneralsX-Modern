@@ -77,7 +77,30 @@
 		<a class="b back" href="#">Back</a>
 	</section>
 </main>
-<footer>Unofficial fan project, not made or endorsed by EA <button id="motion" type="button">Pause video</button></footer>
+<footer>Unofficial fan project, not made or endorsed by EA <button id="motion" type="button">Pause video</button><button id="rec" type="button" hidden>Recording: off</button></footer>
+<dialog id="ask" aria-labelledby="ask-q" aria-describedby="ask-more" tabindex="-1">
+	<p id="ask-q">Can I record how you move and scroll here? It trains my own bot-detection product.</p>
+	<p class="small" id="ask-more">The download works either way. OK is for adults (18+) only.</p>
+	<div class="two">
+		<button id="ask-yes" type="button">OK</button>
+		<button id="ask-no" type="button">No thanks</button>
+	</div>
+	<details>
+		<summary>Details</summary>
+		<dl>
+			<dt>Who</dt><dd>Daniyal Haapaniemi, <a href="mailto:generalsxmodern@icloud.com">generalsxmodern@icloud.com</a>. I decide how the data is used (data controller).</dd>
+			<dt>What</dt><dd>Where and when you move, touch, click and scroll on this page, and which part of it is open, and when you leave the tab and come back. Window size, screen sharpness, touch support, browser, system, language, signs of automation, and technical details of how your browser opens the connection. No names and nothing you type. Of your IP address I store only a hash of its network part.</dd>
+			<dt>Why</dt><dd>To train and test my own security product, which tells people from bots. I plan to sell the product. I do not sell the data.</dd>
+			<dt>Where</dt><dd>On a server I rent from Hetzner in the EU. I also analyse it with Anthropic's cloud service, possibly outside the EU.</dd>
+			<dt>How long</dt><dd>At most 12 months. A model trained on it can stay in use longer.</dd>
+			<dt>Your choice</dt><dd>Recording is based on your consent and starts only after OK. It continues on later visits in this browser, for up to 6 months, until you change your mind: choose Recording at the bottom of the page. That stops it and deletes your data from the server. Copies I have made for analysis are replaced before I use them again. A model already trained is not changed. For up to a year I keep a scrambled form of your ID, only so that late data is not saved.</dd>
+			<dt>Your rights</dt><dd>You can ask for a copy, a correction, a limit or deletion by email. Include your ID, or I cannot tell which data is yours. If you clear this browser's data, the ID is lost, so copy it first if you want to ask later. You can also complain to a data protection authority.</dd>
+			<dt>Stored here</dt><dd>Your answer and, after OK, a random ID until its data is deleted, in this browser's local storage. No cookies.</dd>
+			<dt>Your ID</dt><dd id="ask-id">None. Nothing is being recorded.</dd>
+		</dl>
+	</details>
+</dialog>
 <script src="site.js"></script>
+<script src="record.js"></script>
 </body>
 </html>

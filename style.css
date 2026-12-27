@@ -26,3 +26,12 @@ footer button:hover, footer button:focus-visible { color: #bfff2b; outline: 0; }
 @media (max-width: 640px) { main { margin-inline: auto; padding-top: 3vh; } }
 @media (max-height: 640px) { main { padding-top: 16px; gap: 8px; } .b { padding-block: 7px; } }
 .ea { padding: 8px 16px; text-align: center; font-size: 14px; background: #000a; }
+#ask { margin: auto; width: min(440px, 100vw - 32px); max-height: calc(100svh - 32px); overflow: auto; padding: 20px; border: 1px solid #fff3; background: #111; color: #fff; outline: 0; }
+#ask::backdrop { background: #000b; }
+#ask-q { font-size: 18px; } .small { margin-top: 8px; font-size: 14px; color: #ccc; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0; }
+.two button { font: inherit; font-size: 17px; padding: 12px; border: 1px solid #888; background: #333; color: #fff; cursor: pointer; }
+#ask:not(.on) #ask-yes { background: #1a7f37; border-color: #1a7f37; }
+#ask:not([open]) { display: none; }
+.two button:hover, .two button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+#ask summary { cursor: pointer; font-size: 14px; text-decoration: underline; } #ask dl { margin-top: 10px; font-size: 14px; } #ask a { color: #bfff2b; } #ask-id { overflow-wrap: anywhere; }
