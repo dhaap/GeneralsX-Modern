@@ -89,8 +89,8 @@
 		const name = (e) => {
 			const a = e.target.closest && e.target.closest('a,button');
 			if (!a) return '';
-			if (a.id === 'dl-mac' || a.id === 'dl-win' || a.id === 'motion') return a.id;
-			return a.dataset.open || (a.classList.contains('back') ? 'back' : /github\.com\/dhaap/.test(a.href) ? 'source' : /moddb\.com/.test(a.href) ? 'moddb' : 'other');
+			if (a.id === 'dl-mac' || a.id === 'dl-win' || a.id === 'dl-linux' || a.id === 'motion') return a.id;
+			return a.dataset.open || (a.classList.contains('back') ? 'back' : /github\.com\/dhaap/.test(a.href) ? 'source' : /moddb\.com/.test(a.href) ? 'moddb' : /discord\.gg/.test(a.href) ? 'discord' : 'other');
 		};
 		let shown = null;
 		const view = () => { const n = (document.querySelector('.panel:not([hidden])') || {}).id || 'menu'; if (n !== shown) add('view', null, { n: shown = n }); };
