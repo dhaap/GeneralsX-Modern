@@ -32,6 +32,7 @@ show(false);
 
 // The visitor's own system first
 if (/Windows/.test(navigator.userAgent)) $('#menu').prepend($('[data-os=win]'));
+else if (/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)) $('#menu').prepend($('[data-os=linux]'));
 
 // A phone cannot install the mod, so offer to send the page to a computer
 if (matchMedia('(hover: none) and (pointer: coarse)').matches) {
