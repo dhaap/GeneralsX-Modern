@@ -4235,6 +4235,19 @@ void W3DDisplay::drawScaledVideoBuffer( VideoBuffer *buffer, VideoStreamInterfac
 		endX = getWidth();
 	}
 
+	// GeneralsX @bugfix dhaap 26/12/2026 Black bars around the video: the half-drawn menu scene showed there as grey
+	const UnsignedInt barColor = 0xFF000000;
+	if (startX > 0)
+	{
+		drawFillRect( 0, 0, startX, getHeight(), barColor );
+		drawFillRect( endX, 0, getWidth() - endX, getHeight(), barColor );
+	}
+	if (startY > 0)
+	{
+		drawFillRect( 0, 0, getWidth(), startY, barColor );
+		drawFillRect( 0, endY, getWidth(), getHeight() - endY, barColor );
+	}
+
 	drawVideoBuffer( buffer, startX, startY, endX, endY );
 }
 

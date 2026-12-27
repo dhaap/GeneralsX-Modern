@@ -6,6 +6,13 @@ This repository holds the source code of the game and the renderer. There are no
 
 *Unofficial fan project. EA has not endorsed and does not support this product. Command & Conquer is a trademark of Electronic Arts Inc.*
 
+## Install
+
+- **Mac:** download [GeneralsX-Modern-macOS.dmg](https://github.com/dhaap/GeneralsX-Modern/releases/latest/download/GeneralsX-Modern-macOS.dmg), drag the app to Applications and open it. Needs an Apple silicon Mac with macOS 26.
+- **Windows:** download and run [GeneralsX-Modern-Windows-setup.exe](https://github.com/dhaap/GeneralsX-Modern/releases/latest/download/GeneralsX-Modern-Windows-setup.exe). Needs a driver with Vulkan 1.3.
+
+Both find your Zero Hour, or ask for its folder, and copy it to a folder of their own. The original is only read. The files are not signed, so the first start needs a confirmation: System Settings, Privacy & Security, Open Anyway on a Mac; More info, Run anyway on Windows.
+
 ## What is new
 
 - HDR lighting, sun shadow maps, ambient occlusion, screen-space and environment reflections, temporal anti-aliasing
@@ -55,6 +62,18 @@ DXVK_DIR=../generalsx-dxvk ./scripts/build/linux/docker-build-mingw-dxvk.sh 32
 ```
 
 Copy `GeneralsXZH.exe`, `generalsx.big`, both DXVK files (`d3d8.dll`, `d3d9.dll`) and `resources/dxvk/dxvk.conf` into a **copy** of your Zero Hour folder. The modern look needs this DXVK and a driver with Vulkan 1.3.
+
+## Build the installers
+
+```bash
+python3 -m pip install dmgbuild
+./scripts/installer/macos/build-dmg.sh 1.0.0
+
+./scripts/build/windows/package-windows.sh
+./scripts/installer/windows/build-setup.sh 1.0.0
+```
+
+The first makes the disk image from the macOS build. The other two make the Windows setup program from the Windows build, with NSIS in Docker.
 
 ## Shaders
 
