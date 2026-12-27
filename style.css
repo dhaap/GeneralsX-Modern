@@ -12,6 +12,8 @@ h1 img { width: 100%; height: auto; filter: drop-shadow(0 2px 10px #000a); }
 .b { display: block; padding: 11px 12px; color: #fff; text-align: center; text-transform: uppercase; text-decoration: none; font-size: 21px; font-weight: 400; letter-spacing: .02em; line-height: 26px; text-shadow: 0 1px 2px #000; background: linear-gradient(#0a1124cc, #03060fd9); border: 1px solid #2f86ff; box-shadow: 0 0 6px #1f6cff99, inset 0 0 0 1px #0b1c4a, inset 0 -3px 0 -1px #2f86ff55; transition: background .12s, box-shadow .12s, border-color .12s; }
 .b:hover, .b:focus-visible { background: linear-gradient(#12307ae6, #0a1a4ae6); border-color: #7fb6ff; box-shadow: 0 0 14px #2f86ffcc, inset 0 0 0 1px #2f86ff66, inset 0 0 18px #2f86ff40; outline: 0; }
 .b:active { background: #1b47b0; box-shadow: 0 0 6px #2f86ff99, inset 0 2px 8px #000a; }
+.b:has(.i) { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.i { width: 24px; height: 24px; fill: currentColor; flex: none; filter: drop-shadow(0 1px 2px #000); }
 section h2 { font-size: 20px; font-weight: 400; text-transform: uppercase; text-align: center; padding: 4px 0; }
 section p, section ol, section dl { padding: 4px 6px; font-size: 15px; }
 section ol { padding-left: 26px; } section li + li { margin-top: 6px; }
