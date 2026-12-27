@@ -215,4 +215,58 @@ else()
   FetchContent_MakeAvailable(dxvk)
   message(STATUS "Using DXVK native (Linux DirectX→Vulkan)")
   message(STATUS "DXVK source directory: ${dxvk_SOURCE_DIR}")
+
+  # GeneralsX @build dhaap 26/12/2026 Linux: the modern renderer needs the GeneralsX DXVK fork (Shader Model 3 on
+  # Direct3D 8 devices and the Direct3D 9 bridge). The tarball above keeps providing the headers; its libdxvk_d3d8 /
+  # libdxvk_d3d9 are replaced by the fork built here. The source is the local fork checkout (SAGE_DXVK_USE_LOCAL_FORK)
+  # or the pinned commit plus cmake/patches/dxvk/generalsx-modern.patch when that file exists.
+  option(SAGE_DXVK_LINUX_FORK "Build the GeneralsX DXVK fork on Linux (needed by the modern renderer)" ON)
+  if(SAGE_DXVK_LINUX_FORK)
+    find_program(MESON_EXECUTABLE meson REQUIRED)
+    find_program(NINJA_EXECUTABLE ninja REQUIRED)
+    include(ExternalProject)
+    set(DXVK_LINUX_REF f66da559fd48cd55ddfebca38ed0f708c0f76a24)
+    set(DXVK_LINUX_BUILD_DIR "${CMAKE_BINARY_DIR}/_deps/dxvk-build-linux")
+    set(DXVK_LINUX_PATCH "${CMAKE_SOURCE_DIR}/cmake/patches/dxvk/generalsx-modern.patch")
+    if(NOT DEFINED DXVK_LOCAL_FORK_DIR)
+      set(DXVK_LOCAL_FORK_DIR "${CMAKE_SOURCE_DIR}/../generalsx-dxvk")
+    endif()
+    option(SAGE_DXVK_USE_LOCAL_FORK "Build DXVK from local generalsx-dxvk checkout" OFF)
+    # DXVK only needs the SDL3 headers (it loads the library at run time): a pkg-config file for the fetched source
+    file(WRITE "${CMAKE_BINARY_DIR}/_deps/dxvk-pkgconfig/sdl3.pc"
+      "Name: sdl3\nDescription: SDL3 headers for the DXVK build\nVersion: 3.2.0\nCflags: -I${CMAKE_BINARY_DIR}/_deps/sdl3-src/include\nLibs:\n")
+    set(DXVK_LINUX_SETUP ${CMAKE_COMMAND} -E env "PKG_CONFIG_PATH=${CMAKE_BINARY_DIR}/_deps/dxvk-pkgconfig"
+      ${MESON_EXECUTABLE} setup ${DXVK_LINUX_BUILD_DIR} <SOURCE_DIR> -Ddxvk_native_wsi=sdl3 -Denable_dxgi=false
+      -Denable_d3d10=false -Denable_d3d11=false --buildtype=release --reconfigure)
+    set(DXVK_LINUX_BUILD ${NINJA_EXECUTABLE} -C ${DXVK_LINUX_BUILD_DIR})
+    set(DXVK_LINUX_INSTALL ${CMAKE_COMMAND} -E copy
+      ${DXVK_LINUX_BUILD_DIR}/src/d3d8/libdxvk_d3d8.so.0 ${DXVK_LINUX_BUILD_DIR}/src/d3d9/libdxvk_d3d9.so.0 ${dxvk_SOURCE_DIR}/lib/)
+    if(SAGE_DXVK_USE_LOCAL_FORK AND EXISTS "${DXVK_LOCAL_FORK_DIR}/.git")
+      message(STATUS "DXVK Linux build: local fork at ${DXVK_LOCAL_FORK_DIR}")
+      ExternalProject_Add(dxvk_linux_build
+        SOURCE_DIR ${DXVK_LOCAL_FORK_DIR}
+        DOWNLOAD_COMMAND ""
+        CONFIGURE_COMMAND ${DXVK_LINUX_SETUP}
+        BUILD_COMMAND ${DXVK_LINUX_BUILD}
+        INSTALL_COMMAND ${DXVK_LINUX_INSTALL}
+        BUILD_ALWAYS ON)
+    else()
+      set(DXVK_LINUX_PATCH_COMMAND "")
+      if(EXISTS "${DXVK_LINUX_PATCH}")
+        set(DXVK_LINUX_PATCH_COMMAND PATCH_COMMAND git reset --hard ${DXVK_LINUX_REF} COMMAND git clean -fdq src COMMAND git apply ${DXVK_LINUX_PATCH})
+      else()
+        message(WARNING "DXVK Linux build: no local fork and no ${DXVK_LINUX_PATCH}: the modern renderer will be unavailable")
+      endif()
+      ExternalProject_Add(dxvk_linux_build
+        GIT_REPOSITORY https://github.com/generalsx-project/dxvk.git
+        GIT_TAG ${DXVK_LINUX_REF}
+        GIT_SHALLOW OFF
+        SOURCE_DIR ${CMAKE_BINARY_DIR}/_deps/dxvk-src-generalsx
+        ${DXVK_LINUX_PATCH_COMMAND}
+        CONFIGURE_COMMAND ${DXVK_LINUX_SETUP}
+        BUILD_COMMAND ${DXVK_LINUX_BUILD}
+        INSTALL_COMMAND ${DXVK_LINUX_INSTALL}
+        UPDATE_DISCONNECTED TRUE)
+    endif()
+  endif()
 endif()

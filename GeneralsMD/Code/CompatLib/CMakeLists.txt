@@ -128,6 +128,10 @@ if(APPLE AND TARGET dxvk_macos_build)
     add_dependencies(d3dx8 dxvk_macos_build)
     add_dependencies(CompatLib dxvk_macos_build)
 endif()
+# GeneralsX @build dhaap 26/12/2026 Linux: the DXVK fork replaces the tarball's libraries before anything links
+if(TARGET dxvk_linux_build)
+    add_dependencies(CompatLib dxvk_linux_build)
+endif()
 
 target_include_directories(CompatLib PUBLIC 
     ${CMAKE_CURRENT_SOURCE_DIR}/Include

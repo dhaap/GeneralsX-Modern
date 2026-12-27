@@ -2,7 +2,9 @@
 # Base image for building GeneralsX/GeneralsXZH Linux binaries
 # Platform: linux/amd64 (x86_64)
 
-FROM ubuntu:26.04
+# GeneralsX @build dhaap 26/12/2026 Ubuntu 24.04 (glibc 2.39): the release runs on current LTS distributions
+# and SteamOS, not only on the newest glibc. meson + glslang build the DXVK fork (cmake/dx8.cmake).
+FROM ubuntu:24.04
 
 LABEL maintainer="GeneralsX Project"
 LABEL description="Linux native build environment for GeneralsX (GCC/Clang + CMake + vcpkg)"
@@ -18,6 +20,9 @@ RUN apt-get update -qq && \
         build-essential \
         cmake \
         ninja-build \
+        meson \
+        glslang-tools \
+        patchelf \
         nasm \
         git \
         curl \

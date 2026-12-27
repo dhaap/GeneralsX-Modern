@@ -65,8 +65,13 @@ float4 main(float2 uv : TEXCOORD0) : COLOR
 	float3 sum = 0.0;
 	// cosine-weighted hemisphere: golden-angle spiral on the unit disc, lifted onto the hemisphere
 	// (one flat loop: vkd3d cannot unroll nested loops here)
+	// GeneralsX @tweak dhaap 26/12/2026 only the first step behind a surface can add light, so the march reads depth
+	// alone and the scene colour / G-buffer are fetched once per ray at that step (36 + 6 + 6 fetches instead of 108).
 	float3 dir = N;
 	float done = 0.0;
+	float2 hitUV = 0.0;
+	float hitS = 1.0;
+	float hitW = 0.0;
 	[unroll]
 	for (int n = 0; n < GI_DIRS * GI_STEPS; ++n)
 	{
@@ -79,6 +84,9 @@ float4 main(float2 uv : TEXCOORD0) : COLOR
 			sincos(k * 2.3999632 + rot, sn, cs);
 			dir = T * (r * cs) + B * (r * sn) + N * sqrt(max(1.0 - r * r, 0.0));
 			done = 0.0;
+			hitW = 0.0;
+			hitS = 1.0;
+			hitUV = 0.0;
 		}
 		float t = (i + jit) * (1.0 / GI_STEPS);
 		float dist = len * t * (0.3 + 0.7 * t);
@@ -89,18 +97,27 @@ float4 main(float2 uv : TEXCOORD0) : COLOR
 		float delta = -Q.z - ss * Params.x;
 		float behind = (ss < 0.9999 && delta > 0.0) ? 1.0 : 0.0;
 		float hit = (delta < Params.z + 0.5 * dist) ? 1.0 : 0.0;
-		float3 col = tex2Dlod(SceneTex, float4(saturate(quv), 0.0, 0.0)).rgb;
 		float take = (1.0 - done) * inside * behind;
-		// GeneralsX @feature dhaap 07/12/2026 ModernGBuffer: emitter facing (1 without the G-buffer)
-		float emit = 1.0;
-		[branch] if (GBufParams.x > 0.5)
+		if (take > 0.5)
 		{
-			float4 g = tex2Dlod(GBufTex, float4(saturate(quv), 0.0, 0.0));
-			if (GBufValid(g, ss, GBufParams))
-				emit = saturate(0.25 - 2.0 * dot(GBufWorldToView(GBufOctDecode(g.xy), GCamX, GCamY, GCamZ), dir));
+			hitUV = saturate(quv);
+			hitS = ss;
+			hitW = hit * (1.0 - 0.6 * t);	// soft distance falloff
 		}
-		sum += col * (take * hit * emit * (1.0 - 0.6 * t));	// soft distance falloff
 		done = saturate(done + take + (1.0 - inside));
+		if (i > GI_STEPS - 1.5)
+		{
+			float3 col = tex2Dlod(SceneTex, float4(hitUV, 0.0, 0.0)).rgb;
+			// GeneralsX @feature dhaap 07/12/2026 ModernGBuffer: emitter facing (1 without the G-buffer)
+			float emit = 1.0;
+			[branch] if (GBufParams.x > 0.5)
+			{
+				float4 g = tex2Dlod(GBufTex, float4(hitUV, 0.0, 0.0));
+				if (GBufValid(g, hitS, GBufParams))
+					emit = saturate(0.25 - 2.0 * dot(GBufWorldToView(GBufOctDecode(g.xy), GCamX, GCamY, GCamZ), dir));
+			}
+			sum += col * (hitW * emit);
+		}
 	}
 	float3 gi = sum * (1.0 / GI_DIRS);
 	gi *= 1.0 - saturate((d - Fade.x) * Fade.y);
