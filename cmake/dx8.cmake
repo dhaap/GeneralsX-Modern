@@ -165,8 +165,8 @@ elseif(APPLE AND SAGE_USE_MOLTENVK)
       GIT_TAG           ${DXVK_REMOTE_REF}
       # GeneralsX @build copilot 01/04/2026 Keep pinned commit fetch reliable across clean CI builds.
       GIT_SHALLOW       FALSE
-      # GeneralsX Modern: Shader Model 3 and the Direct3D 9 bridge. The reset makes the step repeatable.
-      PATCH_COMMAND     git reset --hard ${DXVK_REMOTE_REF} COMMAND git apply ${CMAKE_SOURCE_DIR}/cmake/patches/dxvk/generalsx-modern.patch
+      # GeneralsX Modern: Shader Model 3 and the Direct3D 9 bridge. Reset and clean make the step repeatable.
+      PATCH_COMMAND     git reset --hard ${DXVK_REMOTE_REF} COMMAND git clean -fdq src COMMAND git apply ${CMAKE_SOURCE_DIR}/cmake/patches/dxvk/generalsx-modern.patch
       SOURCE_DIR        ${DXVK_SOURCE_DIR}
       BINARY_DIR        ${DXVK_BUILD_DIR}
       CONFIGURE_COMMAND ${CMAKE_COMMAND} -E env CC=clang CXX=clang++ "CFLAGS=-arch ${DXVK_HOST_ARCH} -mcpu=apple-m1" "CXXFLAGS=-arch ${DXVK_HOST_ARCH} -mcpu=apple-m1" "LDFLAGS=-arch ${DXVK_HOST_ARCH}" ${VULKAN_SDK_ENV_VAR} ${MESON_EXECUTABLE} setup ${DXVK_BUILD_DIR} ${DXVK_SOURCE_DIR} --native-file ${CMAKE_SOURCE_DIR}/cmake/meson-arm64-native.ini -Ddxvk_native_wsi=sdl3 --buildtype=release --reconfigure
