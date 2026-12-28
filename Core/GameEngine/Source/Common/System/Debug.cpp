@@ -47,6 +47,9 @@
 #endif
 #ifdef RTS_ENABLE_CRASHDUMP
 #include "MiniDumper/MiniDumper.h"
+#ifdef _WIN32
+#include "WWLib/GXWinDiag.h"
+#endif
 #endif
 // GeneralsX @build fbraz 24/02/2026 Include thread_compat.h directly to ensure THREAD_ID
 // is available on non-Windows builds regardless of the precompiled header chain used
@@ -204,7 +207,9 @@ static void TriggerMiniDump()
 	{
 		// Create both minimal and full memory dumps
 		TheMiniDumper->TriggerMiniDump(DumpType_Minimal);
-		TheMiniDumper->TriggerMiniDump(DumpType_Full);
+		// GeneralsX @bugfix dhaap 28/12/2026 Full dumps (0.6 to 2 GB each) only on request, see WinMain.cpp
+		if (getenv("GX_FULL_DUMP") != nullptr)
+			TheMiniDumper->TriggerMiniDump(DumpType_Full);
 	}
 
 	MiniDumper::shutdownMiniDumper();
@@ -277,6 +282,17 @@ void ReleaseCrash(const char *reason)
 			ShowWindow(ApplicationHWnd, SW_HIDE);
 		}
 	}
+
+#ifdef _WIN32
+	// GeneralsX @feature dhaap 28/12/2026 Our own report and message (what failed, where the report is, where to send
+	// it) instead of the original one, which blames viruses and points to a forum that is gone.
+	if (crashHandler == nullptr)
+	{
+		GXWinDiag::Set_Quiet(TheGlobalData && TheGlobalData->m_headless);
+		GXWinDiag::Fatal_Error(reason);
+		_exit(1);
+	}
+#endif
 
 #if defined(RTS_DEBUG)
 	/* static */ char buff[8192]; // not so static so we can be threadsafe

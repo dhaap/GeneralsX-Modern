@@ -162,6 +162,8 @@ public:
 	virtual float					Get_Value() const override;
 	virtual float					Get_Post_Increment_Value() const override;
 	virtual void					Set_LOD_Level(int lod) override;
+	// GeneralsX @feature dhaap 27/12/2026 Rebuilt models with a far level of detail (scripts/tooling/models): pick the level by screen size
+	void								Select_LOD_By_Screen_Size(CameraClass &camera);
 	virtual int						Get_LOD_Level() const override;
 	virtual int						Get_LOD_Count() const override;
 	virtual void					Set_LOD_Bias(float bias) override;

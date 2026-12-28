@@ -39,6 +39,7 @@
 #include <cstdio>
 #include <deque>
 #include <filesystem>
+#include "WWLib/GXFsPath.h"
 #include <map>
 #include <memory>
 #include <mutex>
@@ -140,7 +141,11 @@ namespace
 		key = hash(key, job.images.data(), job.images.size() * sizeof(HudArt::Rect));
 		char tail[32];
 		snprintf(tail, sizeof(tail), "_%016llx.dxt", (unsigned long long)key);
-		const std::filesystem::path path = std::filesystem::path(job.folder) / (job.name + tail);
+		// GeneralsX @bugfix dhaap 28/12/2026 The folder is under the user's Documents: build every path with GX_Fs_Path and
+		// open files by the narrow name. A char string given to std::filesystem throws on Windows when the account
+		// name has a non-ASCII letter, and this is a worker thread: the game ended in std::terminate.
+		const std::string file = job.folder + "/" + job.name + tail;
+		const std::filesystem::path path = GX_Fs_Path(file);
 		job.w = picture.w * scale;
 		job.h = picture.h * scale;
 		const size_t bytes = blockBytes(job.w, job.h);
@@ -155,7 +160,7 @@ namespace
 				job.ok = true;
 				return;
 			}
-			if (FILE *f = fopen(path.string().c_str(), "rb"))
+			if (FILE *f = fopen(file.c_str(), "rb"))
 			{
 				UnsignedInt read[4] = { 0 };
 				job.blocks.resize(bytes);
@@ -174,17 +179,17 @@ namespace
 		job.ok = job.blocks.size() == bytes;
 		if (!job.ok)
 			return;
-		std::filesystem::create_directories(job.folder, err);
-		const std::string temp = path.string() + ".tmp";	// a half-written file never gets the real name
+		std::filesystem::create_directories(GX_Fs_Path(job.folder), err);
+		const std::string temp = file + ".tmp";	// a half-written file never gets the real name
 		if (FILE *f = fopen(temp.c_str(), "wb"))
 		{
 			const bool written = fwrite(head, sizeof(head), 1, f) == 1 && fwrite(job.blocks.data(), bytes, 1, f) == 1;
 			const bool closed = fclose(f) == 0;
 			if (written && closed)
 			{
-				std::filesystem::rename(temp, path, err);
+				std::filesystem::rename(GX_Fs_Path(temp), path, err);
 				const std::string mine = path.filename().string();	// copies made from older art or by an older version
-				for (std::filesystem::directory_iterator it(job.folder, err), end; !err && it != end; it.increment(err))
+				for (std::filesystem::directory_iterator it(GX_Fs_Path(job.folder), err), end; !err && it != end; it.increment(err))
 				{
 					const std::string other = it->path().filename().string();
 					std::error_code ignored;
@@ -193,7 +198,7 @@ namespace
 				}
 			}
 			else
-				std::filesystem::remove(temp, err);
+				std::filesystem::remove(GX_Fs_Path(temp), err);
 		}
 	}
 

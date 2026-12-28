@@ -65,6 +65,9 @@
 #include "resource.h"
 #ifdef RTS_ENABLE_CRASHDUMP
 #include "MiniDumper/MiniDumper.h"
+#include "WWLib/GXWinDiag.h"
+#include "gitinfo.h"
+#include "Common/GeneralsXModernVersion.h"
 #endif
 
 
@@ -757,6 +760,7 @@ static Bool initializeAppWindows( HINSTANCE hInstance, Int nCmdShow, Bool runWin
 
 	// save our application window handle for future use
 	ApplicationHWnd = hWnd;
+	GXWinDiag::Set_Main_Window( hWnd );
 	gInitializing = false;
 	if (!runWindowed) {
 		gDoPaint = false;
@@ -774,17 +778,30 @@ static CriticalSection critSec1, critSec2, critSec3, critSec4;
 //=============================================================================
 static LONG WINAPI UnHandledExceptionFilter( struct _EXCEPTION_POINTERS* e_info )
 {
+	// GeneralsX @feature dhaap 28/12/2026 Our report first: it needs little stack and no helper DLL, the steps below
+	// can fail in a damaged process. After a stack overflow they are skipped altogether (no stack to run them on).
+	GXWinDiag::Handle_Exception( e_info );
+	if (e_info->ExceptionRecord->ExceptionCode == EXCEPTION_STACK_OVERFLOW)
+	{
+		GXWinDiag::Show_Crash_Message();
+		return EXCEPTION_EXECUTE_HANDLER;
+	}
 	DumpExceptionInfo( e_info->ExceptionRecord->ExceptionCode, e_info );
 #ifdef RTS_ENABLE_CRASHDUMP
 	if (TheMiniDumper && TheMiniDumper->IsInitialized())
 	{
 		// Create both minimal and full memory dumps
 		TheMiniDumper->TriggerMiniDumpForException(e_info, DumpType_Minimal);
-		TheMiniDumper->TriggerMiniDumpForException(e_info, DumpType_Full);
+		// GeneralsX @bugfix dhaap 28/12/2026 The full dump is the whole process: 0.6 GB in the menu, 1.5 GB and more in a
+		// match, written into Documents at every crash. Only on request (GX_FULL_DUMP=1).
+		if (getenv("GX_FULL_DUMP") != nullptr)
+			TheMiniDumper->TriggerMiniDumpForException(e_info, DumpType_Full);
 	}
 
 	MiniDumper::shutdownMiniDumper();
 #endif
+	// GeneralsX @feature dhaap 28/12/2026 A message instead of a silent exit
+	GXWinDiag::Show_Crash_Message();
 	return EXCEPTION_EXECUTE_HANDLER;
 }
 
@@ -795,8 +812,12 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
                       LPSTR lpCmdLine, Int nCmdShow )
 {
 	Int exitcode = 1;
+	// GeneralsX @feature dhaap 28/12/2026 Windows diagnostics first: log file, crash report, DPI awareness
+	GXWinDiag::Install( "Generals", "v" GENERALSX_MODERN_VERSION " (" __DATE__ ")", "Command and Conquer Generals Data" );
+
 	try {
 
+		GXWinDiag::Note( "Git revision", GitShortSHA1 );
 		SetUnhandledExceptionFilter( UnHandledExceptionFilter );
 		//
 		// there is something about checkin in and out the .dsp and .dsw files
@@ -839,6 +860,10 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 		// Initialize minidump facilities - requires TheGlobalData so performed after parseCommandLineForStartup
 		MiniDumper::initMiniDumper(TheGlobalData->getPath_UserData().str(), 'G');
 #endif
+		// GeneralsX @feature dhaap 28/12/2026 Tell the player when settings and saves cannot be written
+		GXWinDiag::Set_Quiet( TheGlobalData->m_headless );
+		GXWinDiag::Check_User_Dir( TheGlobalData->getPath_UserData().str() );
+
 		// register windows class and create application window
 		if(!TheGlobalData->m_headless && initializeAppWindows(hInstance, nCmdShow, TheGlobalData->m_windowed) == false)
 		{

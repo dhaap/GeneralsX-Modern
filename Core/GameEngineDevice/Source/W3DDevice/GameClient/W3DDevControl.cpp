@@ -21,6 +21,7 @@
 // after one cached check.
 ///////////////////////////////////////////////////////////////////////////////
 
+#include "W3DDevice/GameClient/W3DVoxelDestruction.h"	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction
 #include "GameClient/Shell.h"
 #include "Common/GraphicsMaster.h"	// GeneralsX @feature dhaap 24/12/2026 GraphicsMaster
 #include "GameClient/GadgetComboBox.h"	// GeneralsX @feature dhaap 17/12/2026 weather command
@@ -38,6 +39,8 @@
 #include "Common/FramePacer.h"
 #include "GameLogic/GameLogic.h"
 #include "WW3D2/gxdevshaders.h"
+#include "WW3D2/gxframestats.h"
+#include "WW3D2/dx8wrapper.h"	// GeneralsX @perf dhaap 27/12/2026 stats: DX8FrameStatistics
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -49,11 +52,13 @@
 #include <vector>
 #include <sys/stat.h>
 #include <filesystem>
+#include "WWLib/GXFsPath.h"
 #ifdef SAGE_USE_SDL3
 #include <SDL3/SDL.h>	// GeneralsX @feature dhaap 08/12/2026 GXDevControl window minimize / hide
 #elif defined(_WIN32)
 #include <windows.h>
 #endif
+#include "W3DDevice/GameClient/W3DEffekseer.h"	// GeneralsX @feature dhaap 27/12/2026 ModernEffekseer "efk"
 #include "W3DDevice/GameClient/W3DProjectileFX.h"	// GeneralsX @feature dhaap 17/12/2026 ModernProjectiles "catch"
 
 #ifdef SAGE_USE_SDL3
@@ -61,6 +66,7 @@ extern SDL_Window* TheSDL3Window;
 #elif defined(_WIN32)
 extern HWND ApplicationHWnd;
 #endif
+extern Bool W3DDisplay_DevCentreGround(Coord3D *ground);	// GeneralsX @feature dhaap 27/12/2026 ModernEffekseer (W3DDisplay.cpp)
 extern Int HeightMap_DevStaleRefinedTiles(Int *tiles);	// HeightMap.cpp
 
 // GeneralsX @build dhaap 26/12/2026 Windows port: the window and input commands behind one small interface. SDL3 builds go
@@ -202,6 +208,9 @@ Int s_catchKind = 0, s_catchAge = 8;	// GeneralsX @feature dhaap 17/12/2026 Mode
 std::string s_busyId;
 int s_busyFrames = 0;
 std::vector<double> s_statsMs;
+double s_statsDx[6] = {}, s_statsDx0[6] = {};
+double s_statsSeconds = 0.0, s_statsElapsedMs = 0.0;
+double s_statsCpu0[GXFS_COUNT] = {};	// GeneralsX @perf dhaap 27/12/2026 sums of DX8FrameStatistics over the stats window
 std::vector<std::string> s_statsFx;	// GeneralsX @bugfix dhaap 25/12/2026 "stats <frames> [FXList ...]": played from frame 30 on, one every 6 frames (the queue waits while stats run, so an "fx" sent meanwhile was never measured)
 // GeneralsX @feature dhaap 11/12/2026 ModernMotion check: per rendered frame, frame time and drawn position of the spawned object
 struct MotionSample { double ms; float x, y, z, phase; unsigned frame; float turret; };
@@ -268,8 +277,8 @@ void init()
 		}
 	}
 	std::error_code ec;
-	std::filesystem::create_directories(s_dir + "shots", ec);
-	std::filesystem::create_directories(s_dir + "shaders", ec);
+	std::filesystem::create_directories(GX_Fs_Path(s_dir + "shots"), ec);
+	std::filesystem::create_directories(GX_Fs_Path(s_dir + "shaders"), ec);
 	GXDevShaders::Set_Dir((s_dir + "shaders/").c_str());
 	const long long size = fileSize(s_dir + "cmd.txt");
 	s_offset = size > 0 ? size : 0;	// commands written before this run are stale
@@ -440,7 +449,24 @@ std::string cmdStatsResult()
 	const double med = v.empty() ? 0.0 : v[v.size() / 2];
 	snprintf(buf, sizeof(buf), "ok frames %d avg %.2f ms p95 %.2f ms max %.2f ms fps %.1f median %.2f ms maxAt %d", (int)v.size(), avg, p95, mx,
 		avg > 0.0 ? 1000.0 / avg : 0.0, med, v.empty() ? -1 : (int)(std::max_element(s_statsMs.begin(), s_statsMs.end()) - s_statsMs.begin()));
-	return buf;
+	// GeneralsX @perf dhaap 27/12/2026 p99 + per-frame means of the DX8Wrapper counters (draws through DX8Wrapper only:
+	// passes that call the device directly are not counted)
+	const double p99 = v.empty() ? 0.0 : v[std::min(v.size() - 1, (size_t)(v.size() * 0.99))];
+	const double n = v.size() < 2 ? 1.0 : (double)(v.size() - 1);
+	char more[200];
+	snprintf(more, sizeof(more), " p99 %.2f ms draws %.0f tex %.0f rs %.0f tss %.0f mtx %.0f vb %.0f", p99, s_statsDx[0] / n, s_statsDx[1] / n,
+		s_statsDx[2] / n, s_statsDx[3] / n, s_statsDx[4] / n, s_statsDx[5] / n);
+	std::string out = std::string(buf) + more;
+	if (GXFrameStats::Enabled())	// GX_FRAMESTATS=<seconds> set: CPU ms per frame of each section over the window
+	{
+		out += " cpu";
+		for (int i = 0; i < GXFS_COUNT; ++i)
+		{
+			snprintf(more, sizeof(more), " %s %.2f", GXFrameStats::Name((GXFrameSection)i), (GXFrameStats::Total((GXFrameSection)i) - s_statsCpu0[i]) / n);
+			out += more;
+		}
+	}
+	return out;
 }
 
 // Runs one command. Returns false when it has to wait (shot before the scene settled): it stays queued.
@@ -550,6 +576,10 @@ bool execute(const DevCmd &c)
 		s_busyId = c.id;
 		s_busyFrames = c.args.size() > 1 ? std::max(1, atoi(c.args[1].c_str())) : 120;
 		s_statsMs.clear();
+		std::fill(s_statsDx, s_statsDx + 6, 0.0);
+		// GeneralsX @perf dhaap 27/12/2026 "stats 10s": a window of real time (the same stretch of logic at any frame rate)
+		s_statsSeconds = (c.args.size() > 1 && !c.args[1].empty() && c.args[1].back() == 's') ? atof(c.args[1].c_str()) : 0.0;
+		s_statsElapsedMs = 0.0;
 		s_statsFx.assign(c.args.size() > 2 ? c.args.begin() + 2 : c.args.end(), c.args.end());
 		return true;
 	}
@@ -721,6 +751,12 @@ bool execute(const DevCmd &c)
 	}
 	if (op == "camera")
 	{
+		if (c.args.size() == 2 && c.args[1] == "off")	// GeneralsX @feature dhaap 27/12/2026 ModernMotionBlur checks: hand the camera back to the input
+		{
+			W3DDisplay_DevReleaseCamera();
+			ack(c.id, "ok");
+			return true;
+		}
 		if (c.args.size() < 3)
 		{
 			ack(c.id, "error: usage camera fx fy [zoom] [pitch yaw]");
@@ -735,6 +771,20 @@ bool execute(const DevCmd &c)
 		W3DDisplay_DevSetCamera(fx, fy, zoom, hasPitch, pitch, yaw);
 		stateChanged(s_cameraSettle);
 		ack(c.id, "ok");
+		return true;
+	}
+	// GeneralsX @feature dhaap 27/12/2026 ModernMotionBlur checks: campan dfx dfy [yaw deg/s] [zoom/s] keeps the "camera" point moving (map fractions per
+	// second), rotating and zooming at a steady rate; "campan 0 0" stops. No settle: shots are meant to be taken mid-motion.
+	if (op == "campan")
+	{
+		if (c.args.size() < 3)
+		{
+			ack(c.id, "error: usage campan dfx dfy [yawDegPerSec] [zoomPerSec]");
+			return true;
+		}
+		const Bool ok = W3DDisplay_DevSetCameraPan((Real)atof(c.args[1].c_str()), (Real)atof(c.args[2].c_str()),
+			c.args.size() > 3 ? (Real)atof(c.args[3].c_str()) : 0.0f, c.args.size() > 4 ? (Real)atof(c.args[4].c_str()) : 0.0f);
+		ack(c.id, ok ? "ok" : "error: send a camera command first");
 		return true;
 	}
 	if (op == "follow")
@@ -774,7 +824,8 @@ bool execute(const DevCmd &c)
 	// GeneralsX @bugfix dhaap 09/12/2026 land mine visibility checks
 	if (op == "spawn")
 	{
-		const bool ok = c.args.size() > 1 && W3DDisplay_DevSpawn(c.args[1].c_str(), c.args.size() > 2 ? atoi(c.args[2].c_str()) : -1);
+		const bool ok = c.args.size() > 1 && W3DDisplay_DevSpawn(c.args[1].c_str(), c.args.size() > 2 ? atoi(c.args[2].c_str()) : -1,
+			c.args.size() > 3 ? atoi(c.args[3].c_str()) : 1, c.args.size() > 4 ? (Real)atof(c.args[4].c_str()) : 40.0f);	// GeneralsX @perf dhaap 27/12/2026 [count] [spacing]
 		if (ok)
 			stateChanged();
 		ack(c.id, ok ? "ok" : "error: unknown thing, player or no terrain under the screen centre");
@@ -837,10 +888,29 @@ bool execute(const DevCmd &c)
 	}
 	if (op == "hit")
 	{
-		const bool ok = W3DDisplay_DevHitSpawned(c.args.size() > 1 ? atoi(c.args[1].c_str()) : 1);
+		// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: [count] hits at once (at most 4 are handled per frame and building, so send large counts in steps)
+		const int count = c.args.size() > 2 ? std::min(64, std::max(1, atoi(c.args[2].c_str()))) : 1;
+		bool ok = true;
+		// GeneralsX @feature dhaap 27/12/2026 "hit <cls> <count> fx fy fz": the same spot every run (fractions of the bounding radius / height)
+		Real at[3] = { 0.0f, 0.0f, 0.0f };
+		const bool placed = c.args.size() > 5;
+		for (int k = 0; placed && k < 3; ++k)
+			at[k] = (Real)atof(c.args[3 + k].c_str());
+		for (int k = 0; k < count && ok; ++k)
+			ok = W3DDisplay_DevHitSpawned(c.args.size() > 1 ? atoi(c.args[1].c_str()) : 1, placed ? at : nullptr);
 		if (ok)
 			stateChanged();
-		ack(c.id, ok ? "ok" : "error: usage hit <0 bullet|1 shell|2 artillery> (needs a spawned object and ModernBuildingDamage on)");
+		ack(c.id, ok ? "ok" : "error: usage hit <0 bullet|1 shell|2 artillery> [count] (needs a spawned object and ModernBuildingDamage on)");
+		return true;
+	}
+	if (op == "voxel")	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: numbers of the carved buildings
+	{
+		W3DVoxelDestruction::Stats st;
+		W3DVoxelDestruction::getStats(st);
+		char buf[200];
+		snprintf(buf, sizeof(buf), "ok buildings %d cells %d quads %d bytes %d carves %d fallen %d debris %d voxelise %.1f ms mesh %.1f ms", st.buildings, st.cells, st.quads,
+			st.bytes, st.carves, st.fallen, st.debris, st.lastVoxelMs, st.lastBuildMs);
+		ack(c.id, buf);
 		return true;
 	}
 	if (op == "hurt")
@@ -857,6 +927,114 @@ bool execute(const DevCmd &c)
 		if (ok)
 			stateChanged();
 		ack(c.id, ok ? "ok" : "error: unknown FXList or no terrain under the screen centre");
+		return true;
+	}
+	// GeneralsX @feature dhaap 27/12/2026 ModernEffekseer stage 1 (client-only, no game logic touched):
+	//   efk play <name|path> [scale] [dx dy dz] [count] [spacing]   at the terrain under the screen centre (+ offset);
+	//                                                               count > 1: a square grid, spacing world units apart
+	//   efk at <name|path> <x> <y> <z> [scale]                      at a world position
+	//   efk stop | efk status | efk hdr <value>                     (hdr: colour multiplier in the HDR scene, tuning)
+	//   efk step <frames>                                           advances the effects by 1/60 s frames while frozen
+	// <name> = Data/Effekseer/<name>.efkefc in the game data; ack "ok handle=H effects=N instances=M"
+	if (op == "efk")
+	{
+		const std::string sub = c.args.size() > 1 ? c.args[1] : "status";
+		char text[160];
+		if (sub == "stop")
+		{
+			W3DEffekseer::stopAll();
+			stateChanged();
+			ack(c.id, "ok");
+			return true;
+		}
+		if (sub == "hdr" && c.args.size() > 2 && atof(c.args[2].c_str()) > 0.0)
+		{
+			W3DEffekseer::devSetHdrIntensity((Real)atof(c.args[2].c_str()));
+			stateChanged();
+			ack(c.id, "ok");
+			return true;
+		}
+		if (sub == "step" && c.args.size() > 2 && atof(c.args[2].c_str()) > 0.0)
+		{
+			W3DEffekseer::devAdvance((Real)atof(c.args[2].c_str()));
+			stateChanged();
+			snprintf(text, sizeof(text), "ok effects=%d instances=%d", (int)W3DEffekseer::effectCount(), (int)W3DEffekseer::instanceCount());
+			ack(c.id, text);
+			return true;
+		}
+		if (sub == "status")
+		{
+			snprintf(text, sizeof(text), "ok available=%d effects=%d instances=%d", W3DEffekseer::isAvailable() ? 1 : 0,
+				(int)W3DEffekseer::effectCount(), (int)W3DEffekseer::instanceCount());
+			ack(c.id, text);
+			return true;
+		}
+		if ((sub == "play" || sub == "at") && c.args.size() > 2)
+		{
+			Coord3D pos;
+			pos.x = pos.y = pos.z = 0.0f;
+			Real scale = 1.0f;
+			Int count = 1;
+			Real spacing = 40.0f;
+			if (sub == "at")
+			{
+				if (c.args.size() < 6)
+				{
+					ack(c.id, "error: usage efk at <name> <x> <y> <z> [scale]");
+					return true;
+				}
+				pos.x = (Real)atof(c.args[3].c_str());
+				pos.y = (Real)atof(c.args[4].c_str());
+				pos.z = (Real)atof(c.args[5].c_str());
+				if (c.args.size() > 6)
+					scale = (Real)atof(c.args[6].c_str());
+			}
+			else
+			{
+				if (!W3DDisplay_DevCentreGround(&pos))
+				{
+					ack(c.id, "error: no terrain under the screen centre");
+					return true;
+				}
+				if (c.args.size() > 3)
+					scale = (Real)atof(c.args[3].c_str());
+				if (c.args.size() > 6)
+				{
+					pos.x += (Real)atof(c.args[4].c_str());
+					pos.y += (Real)atof(c.args[5].c_str());
+					pos.z += (Real)atof(c.args[6].c_str());
+				}
+				if (c.args.size() > 7)
+					count = std::max(1, std::min(400, atoi(c.args[7].c_str())));
+				if (c.args.size() > 8)
+					spacing = (Real)atof(c.args[8].c_str());
+			}
+			if (scale <= 0.0f)
+				scale = 1.0f;
+			Int side = 1;
+			while (side * side < count)
+				++side;
+			Int handle = -1;
+			for (Int i = 0; i < count; ++i)
+			{
+				Coord3D p = pos;
+				p.x += ((Real)(i % side) - 0.5f * (Real)(side - 1)) * spacing;
+				p.y += ((Real)(i / side) - 0.5f * (Real)(side - 1)) * spacing;
+				handle = W3DEffekseer::play(c.args[2].c_str(), p, scale);
+				if (handle < 0)
+					break;
+			}
+			if (handle < 0)
+			{
+				ack(c.id, std::string("error: ") + W3DEffekseer::lastError());
+				return true;
+			}
+			stateChanged();
+			snprintf(text, sizeof(text), "ok handle=%d effects=%d at %.1f %.1f %.1f", (int)handle, (int)W3DEffekseer::effectCount(), pos.x, pos.y, pos.z);
+			ack(c.id, text);
+			return true;
+		}
+		ack(c.id, "error: usage efk play <name> [scale] [dx dy dz] [count] [spacing] | efk at <name> <x> <y> <z> [scale] | efk stop | efk status | efk step <frames> | efk hdr <value>");
 		return true;
 	}
 	ack(c.id, "error: unknown command " + op);
@@ -947,12 +1125,26 @@ void W3DDevControl_Update()
 	else if (s_busy == BUSY_STATS)
 	{
 		s_statsMs.push_back(frameMs);
+		{
+			const DX8FrameStatistics &fs = DX8Wrapper::Get_Total_Statistics();
+			const double now6[6] = { (double)fs.draw_calls, (double)fs.texture_changes, (double)fs.render_state_changes,
+				(double)fs.texture_stage_state_changes, (double)fs.matrix_changes, (double)fs.vertex_buffer_changes };
+			if (s_statsMs.size() == 1)
+			{
+				std::copy(now6, now6 + 6, s_statsDx0);
+				for (int i = 0; i < GXFS_COUNT; ++i)
+					s_statsCpu0[i] = GXFrameStats::Total((GXFrameSection)i);
+			}
+			for (int i = 0; i < 6; ++i)
+				s_statsDx[i] = now6[i] - s_statsDx0[i];
+		}
 		if (!s_statsFx.empty() && s_statsMs.size() >= 30 && s_statsMs.size() % 6 == 0)
 		{
 			W3DDisplay_DevPlayFx(s_statsFx.front().c_str(), FALSE, FALSE);
 			s_statsFx.erase(s_statsFx.begin());
 		}
-		if (--s_busyFrames <= 0)
+		s_statsElapsedMs += frameMs;
+		if (s_statsSeconds > 0.0 ? s_statsElapsedMs >= s_statsSeconds * 1000.0 : --s_busyFrames <= 0)
 		{
 			s_busy = BUSY_NONE;
 			ack(s_busyId, cmdStatsResult());

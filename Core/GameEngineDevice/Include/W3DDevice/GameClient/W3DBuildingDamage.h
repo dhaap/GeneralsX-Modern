@@ -35,6 +35,7 @@ class W3DBuildingDamage
 {
 public:
 	enum { MAX_CHUNKS = 320, MAX_HITS_PER_FRAME = 4 };
+	static Bool s_devExactHit;	///< GX_DEV "hit <cls> <count> fx fy fz": the next reported hit strikes where it was reported, not at a random spot of that side
 	static void update(CameraClass *camera);	///< once per rendered frame
 	static void reset();	///< new map
 };

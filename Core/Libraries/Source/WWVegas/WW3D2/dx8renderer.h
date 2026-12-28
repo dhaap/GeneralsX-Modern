@@ -334,6 +334,8 @@ public:
 	// the MeshLit path). WW3D2 cannot read GlobalData; set once per frame by RTS3DScene::Render (both games).
 	static void				Set_Normal_Maps(bool onoff);
 	static bool				Is_Normal_Maps();
+	// GeneralsX @feature dhaap 27/12/2026 ModernMeshAO: strength of the per-vertex occlusion baked at load (second vertex colour), 0 = off
+	static void				Set_Mesh_AO(float strength);
 	// GeneralsX @feature dhaap 30/11/2026 ModernMaterials toggle (albedo-estimated material, gloss, Fresnel
 	// rim, sky/ground reflection, wrap diffuse, parallax on static meshes). Set per frame by RTS3DScene::Render.
 	static void				Set_Materials(bool onoff);

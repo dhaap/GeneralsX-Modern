@@ -478,6 +478,7 @@ public:
 	static void Begin_Statistics();
 	static void End_Statistics();
 	static const DX8FrameStatistics& Get_Last_Frame_Statistics();
+	static const DX8FrameStatistics& Get_Total_Statistics();	// GeneralsX @perf dhaap 27/12/2026 running totals (GX_DEV stats)
 	static unsigned long Get_FrameCount();
 	static void Increment_DX8_CallCount() { DX8_RECORD_DX8_CALLS(); }
 

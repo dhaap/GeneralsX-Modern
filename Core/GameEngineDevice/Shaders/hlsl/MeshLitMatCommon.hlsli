@@ -109,6 +109,31 @@ float4 HoleN[8]      : register(c119);
 // 24/12/2026: four marks per register set (x, y, z, 1 / radius^2), so one pixel tests four at once without indexing constants
 float4 ChipG[24]     : register(c127);	// bullet chips, 6 sets (count in c110.z; unused = far away)
 float4 HoleG[8]      : register(c151);	// the holes again, 2 sets: a pixel far from all of them skips the hole loop
+#ifdef HOLE_CUT
+// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction (c170.w = 0: nothing carved): the building's carved-away volume as a
+// density grid (W3DVoxelDestruction), slices laid side by side in one texture. r = carve density (0.5 = the broken surface),
+// g = soot / dust around it. The wall's pixels inside the carved volume are clipped; what is behind is drawn by VoxelCapPS.
+sampler2D VoxTex     : register(s6);
+float4 VoxRow0       : register(c166);	// world -> grid cells
+float4 VoxRow1       : register(c167);
+float4 VoxRow2       : register(c168);
+float4 VoxTiles      : register(c169);	// tiles across, tiles down, slices, edge noise
+float4 VoxGrid       : register(c170);	// cells x, cells y, cell size (world units), 0 = off, else the sign of VFACE on front faces
+
+float2 VoxSample(float3 g)
+{
+	float zf = clamp(g.z - 0.5, 0.0, VoxTiles.z - 1.0);
+	float k0 = floor(zf);
+	float k1 = min(k0 + 1.0, VoxTiles.z - 1.0);
+	float2 xy = clamp(g.xy, 0.5, VoxGrid.xy - 0.5);
+	float2 inv = 1.0 / (VoxTiles.xy * VoxGrid.xy);
+	float r0 = floor((k0 + 0.5) / VoxTiles.x), r1 = floor((k1 + 0.5) / VoxTiles.x);
+	float2 t0 = float2(k0 - r0 * VoxTiles.x, r0), t1 = float2(k1 - r1 * VoxTiles.x, r1);
+	float2 a = tex2Dlod(VoxTex, float4((t0 * VoxGrid.xy + xy) * inv, 0.0, 0.0)).rg;
+	float2 b = tex2Dlod(VoxTex, float4((t1 * VoxGrid.xy + xy) * inv, 0.0, 0.0)).rg;
+	return lerp(a, b, zf - k0);
+}
+#endif
 #include "ShroudObject.hlsli"
 
 float MarkSetDist2(float3 p, float4 gx, float4 gy, float4 gz, float4 gi)
@@ -125,8 +150,12 @@ struct PSIn
 	float4 worldPosFog : TEXCOORD1;
 	float3 normal      : TEXCOORD2;
 	float4 color       : COLOR0;
+	float4 ao          : COLOR1;	// GeneralsX @feature dhaap 27/12/2026 ModernMeshAO: x = per-vertex occlusion baked at load (1 = open / off)
 #ifdef SUN_SHADOWS
 	float2 vpos        : VPOS;	// GeneralsX @feature dhaap 11/12/2026 ModernShadowSoftness (kernel rotation)
+#endif
+#ifdef HOLE_CUT
+	float face         : VFACE;	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: < 0 = back face (drawn only for carved buildings)
 #endif
 };
 
@@ -244,6 +273,12 @@ float ValueNoise(float3 p)
 GX_PS_MAIN	// GeneralsX @feature dhaap 07/12/2026 ModernGBuffer (GBufCommon.hlsli)
 {
 	float3 Ngeo = i.normal * rsqrt(max(dot(i.normal, i.normal), 1e-8));
+#ifdef HOLE_CUT
+	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: the back faces of a carved building are the inner side of its
+	// walls and roof (the old models are skins without thickness), so an opening shows a closed inside, not the ground behind
+	float inner = (i.face * VoxGrid.w < -0.5 && abs(VoxGrid.w) < 1.5) ? 1.0 : 0.0;	// c170.w = the sign VFACE has on this draw's front faces; +-2: a two-sided mesh (fence, flag), both sides are outside
+	Ngeo = (inner > 0.5) ? -Ngeo : Ngeo;
+#endif
 	float3 P = i.worldPosFog.xyz;
 	float3 V = normalize(EyePos.xyz - P);
 
@@ -349,6 +384,12 @@ GX_PS_MAIN	// GeneralsX @feature dhaap 07/12/2026 ModernGBuffer (GBufCommon.hlsl
 		gloss = lerp(gloss, glossS, PbrParams.x * PbrParams.y);
 		pbrAO = lerp(1.0, rma.b, PbrParams.x * PbrParams.w);
 	}
+	// GeneralsX @feature dhaap 27/12/2026 ModernMeshAO: occlusion of the model's own shape (traced per vertex at load). Like the map's cavity it takes
+	// ambient light and reflections; direct light loses a part of it, so parts sit on each other in full sun too.
+	float meshAO = saturate(i.ao.x);
+	meshAO = meshAO * (0.35 + 0.65 * meshAO);	// deeper in the closed corners, open faces unchanged
+	pbrAO *= meshAO;
+	float meshDirect = lerp(1.0, meshAO, 0.7);
 	float flags = Flags.w;	// untextured: plain base, no material
 	// GeneralsX @feature dhaap 30/11/2026 ModernTeamColor: material terms on for untextured house colour (= flags when off)
 	float matOn = (TeamParams.x > 0.0) ? 1.0 : flags;
@@ -433,7 +474,7 @@ GX_PS_MAIN	// GeneralsX @feature dhaap 07/12/2026 ModernGBuffer (GBufCommon.hlsl
 	float kd = 1.0 - 0.55 * metal * matOn;
 	// GeneralsX @feature dhaap 07/12/2026 ModernHDR: colour inputs in linear light (GXLIN is the identity otherwise)
 	float3 meL = GXLIN(me);
-	float3 litIn = meL + GXLIN(ma) * (GXLIN(GlobalAmbient.rgb) * hemi + ambSum * GXLIN1(baseOcc)) * GXLIN1(pbrAO) + GXLIN(md.rgb) * diffSum * baseDirect;	// GeneralsX @feature dhaap 08/12/2026 ModernPBRMaps AO
+	float3 litIn = meL + GXLIN(ma) * (GXLIN(GlobalAmbient.rgb) * hemi + ambSum * GXLIN1(baseOcc)) * GXLIN1(pbrAO) + GXLIN(md.rgb) * diffSum * (baseDirect * GXLIN1(meshDirect));	// GeneralsX @feature dhaap 08/12/2026 ModernPBRMaps AO
 	// GeneralsX @feature dhaap 30/11/2026 ModernFacadeLighting: a facade is not one even value from top to bottom.
 	//  - height gradient over the whole object (direct + ambient): darker towards the ground, a touch brighter at the top
 	//  - warm sunlight bounced off the ground onto side faces near the base (fades with height and on up-facing faces)
@@ -679,6 +720,48 @@ GX_PS_MAIN	// GeneralsX @feature dhaap 07/12/2026 ModernGBuffer (GBufCommon.hlsl
 #endif
 		bdDull = max(bdDull, max(max(sootH, dustH) * 0.6, spall * 0.5));
 	}
+#ifdef HOLE_CUT
+	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: clip the carved volume; ragged edge, pale broken lip, soot around it
+	[branch] if (abs(VoxGrid.w) > 0.5)
+	{
+		// the inner side: bare plaster / sheet in the wall's own colour (its texture a few mips up, so no windows or
+		// signs show through), in the shade of the room
+		[branch] if (inner > 0.5)
+		{
+			float3 wc = GXLIN(tex2Dlod(BaseTex, float4(i.uv, 0.0, 5.5)).rgb);
+			float wl = dot(wc, float3(0.3, 0.55, 0.15));
+			base.rgb = lerp(float3(wl, wl * 0.98, wl * 0.93), wc, 0.5) * (0.75 + 0.4 * (ValueNoise(P * 2.7) * 0.6 + ValueNoise(P * 7.0) * 0.4));
+			// (0.45: the pale inside of a roof in full sun read as a bright disc lying on the roof, USA Command Center)
+			lit = lit * 0.45 + GXLIN(float3(0.07, 0.068, 0.064));	// a room is never black: light comes in through what is open
+			bdDull = 1.0;
+		}
+		float3 vg = float3(dot(VoxRow0, float4(P, 1.0)), dot(VoxRow1, float4(P, 1.0)), dot(VoxRow2, float4(P, 1.0)));
+		float2 vd = VoxSample(vg);
+		[branch] if (vd.x + vd.y > 0.015)
+		{
+			float vs = 1.0 / VoxGrid.z;
+			// fine raggedness only: the shape of the break is in the density, and the walls' broken edges (W3DVoxelDestruction
+// Mesher::edges) follow its half-way line
+float jag = ValueNoise(P * (2.3 * vs)) * 0.4 + ValueNoise(P * (6.5 * vs)) * 0.6;
+			float dj = vd.x + (jag - 0.5) * VoxTiles.w * smoothstep(0.02, 0.3, vd.x);
+			clip(0.5 - dj);
+			float grainV = ValueNoise(P * 2.7) * 0.6 + ValueNoise(P * 7.0) * 0.4;
+			// soot and dust thrown over the wall around the break, in streaks
+			float sootV = saturate(vd.y * 1.3) * (0.35 + 0.65 * ValueNoise(P * 0.45 + 3.0));
+			base.rgb = lerp(base.rgb, base.rgb * 0.32 + GXLIN(float3(0.05, 0.045, 0.04)), sootV * 0.75);
+			// cracked, spalled skin next to the break, then the pale broken edge
+			// GeneralsX @bugfix dhaap 28/12/2026 ... but only near the break, measured along the surface: a wall or roof that
+			// runs beside the carved volume has this density all over and turned into one pale sheet (China Bunker roof)
+			float edgeW = (0.5 - dj) / max(abs(ddx(vd.x)) + abs(ddy(vd.x)), 1e-5) * length(dp1);
+			float spallV = smoothstep(0.12, 0.3, dj) * step(0.45, ValueNoise(P * (3.1 * vs) + 11.0)) * (1.0 - smoothstep(1.0, 2.6, edgeW));
+			float lipV = smoothstep(0.3, 0.47, dj) * (1.0 - smoothstep(0.35, 1.0, edgeW));
+			float3 paleV = GXLIN(float3(0.72, 0.69, 0.63)) * (0.55 + 0.75 * grainV);
+			base.rgb = lerp(base.rgb, paleV, max(lipV, spallV * 0.7));
+			bdDull = max(bdDull, max(sootV, lipV));
+			holeDbg = max(holeDbg, lipV);
+		}
+	}
+#endif
 	// GeneralsX @feature dhaap 24/12/2026 ModernBuildingDamage bullet chips: small torn pits with a pale crushed rim
 	[branch] if (HoleInfo.z > 0.5)
 	{

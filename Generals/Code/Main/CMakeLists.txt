@@ -109,6 +109,12 @@ endif()
 
 # Strip debug symbols to separate file for MinGW Release builds
 # This creates generalsv${RTS_BUILD_OUTPUT_SUFFIX}.exe.debug (similar to MSVC .pdb files)
+# GeneralsX @feature dhaap 28/12/2026 Crash report: route every C++ throw through GXWinDiag (WWLib/GXWinDiag.cpp), which
+# remembers where the last ones came from. "Uncaught Exception during initialization" then names its origin.
+if(MINGW)
+    target_link_options(g_generals PRIVATE -Wl,--wrap=__cxa_throw)
+endif()
+
 if(MINGW AND COMMAND add_debug_strip_target)
     add_debug_strip_target(g_generals)
 endif()

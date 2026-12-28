@@ -7,7 +7,9 @@ set -e
 # GeneralsX @bugfix BenderAI 09/03/2026 Resolve repository root correctly from scripts/build/macos.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
-BUILD_DIR="${PROJECT_ROOT}/build/macos-vulkan"
+# GeneralsX @build dhaap 27/12/2026 Parallel worker slots: GX_DEPLOY_BUILD_DIR / GX_DEPLOY_RUNTIME_DIR deploy another
+# build into another runtime folder (scripts/tooling/gxworker.sh). Unset = the default build and runtime, as before.
+BUILD_DIR="${GX_DEPLOY_BUILD_DIR:-${PROJECT_ROOT}/build/macos-vulkan}"
 SDL3_LIB_DIR="${BUILD_DIR}/_deps/sdl3-build"
 SDL3_IMAGE_LIB_DIR="${BUILD_DIR}/_deps/sdl3_image-build"
 FONTCONFIG_ETC_DIR="${BUILD_DIR}/vcpkg_installed/arm64-osx/etc/fonts"
@@ -33,6 +35,11 @@ elif [[ -d "${PREFERRED_RUNTIME_DIR}" ]]; then
 elif [[ -d "${LEGACY_RUNTIME_DIR}" ]]; then
     RUNTIME_DIR="${LEGACY_RUNTIME_DIR}"
     echo "INFO: No .big assets found; using existing legacy runtime ${LEGACY_RUNTIME_DIR}"
+fi
+
+if [[ -n "${GX_DEPLOY_RUNTIME_DIR:-}" ]]; then
+    RUNTIME_DIR="${GX_DEPLOY_RUNTIME_DIR}"
+    echo "INFO: GX_DEPLOY_RUNTIME_DIR set; deploying to ${RUNTIME_DIR}"
 fi
 
 # Locate the installed Vulkan SDK (tries ~/VulkanSDK/ by convention)
@@ -163,7 +170,10 @@ if [[ -f "${GENERALSX_BIG}" ]]; then
         cp -v "${GENERALSX_BIG}" "${HOME}/GeneralsX/data/GeneralsZH/generalsx.big"
     fi
 fi
+# GeneralsX @build dhaap 27/12/2026 a worker runtime links Data/ from the user's install: remove nothing through it
+if [[ -z "${GX_DEPLOY_RUNTIME_DIR:-}" ]]; then
 rm -f "${RUNTIME_DIR}/Window/Menus/ExtrasMenu.wnd" "${RUNTIME_DIR}/Data/INI/FXListGeneralsX.ini"
+fi
 if [[ -d "${HOME}/GeneralsX/data/GeneralsZH" ]]; then
     rm -f "${HOME}/GeneralsX/data/GeneralsZH/Window/Menus/ExtrasMenu.wnd" "${HOME}/GeneralsX/data/GeneralsZH/Data/INI/FXListGeneralsX.ini"
 fi

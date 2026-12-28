@@ -62,6 +62,7 @@ class SphereClass;
 class AABTreeClass;
 class MaterialInfoClass;
 class MeshLoadContextClass;
+class Matrix3D;
 class MeshSaveContextClass;
 class ChunkLoadClass;
 class ChunkSaveClass;
@@ -160,6 +161,15 @@ public:
 	// load time (0 = off, 1..2 = refinement passes). Set once before any mesh is loaded (needs a restart).
 	static void					Set_Modern_Smoothing_Level(int level);
 	static int					Get_Modern_Smoothing_Level();
+
+	// GeneralsX @feature dhaap 27/12/2026 ModernMeshAO: per-vertex ambient occlusion of the original models, traced once
+	// when a model is first assembled (meshmdlao.cpp). models / bones: the meshes of one model and the bone each hangs on;
+	// boneTms: rest-pose bone transforms in model space. The result is the second vertex colour array (D3DFVF_SPECULAR).
+	static void					Set_Modern_AO(bool onoff);
+	static bool					Is_Modern_AO();
+	static void					Set_Modern_AO_Cache(const char * path);	// per-user file of traced results (nullptr = none)
+	static void					Modern_AO_Add_Toggled_Name(const char * name);	// sub-object the game shows / hides per state
+	static void					Modern_AO_Bake(MeshModelClass ** models, const int * bones, int count, const Matrix3D * boneTms, int boneCount, const char * name);
 
 	// GeneralsX @feature dhaap 25/12/2026 GraphicsMaster: a refined mesh keeps its authored vertices first (same
 	// positions, normals, uvs, colors), so the original look only needs the authored triangle list on the same vertex
@@ -312,7 +322,8 @@ protected:
 
 	// GeneralsX @feature dhaap 30/11/2026 ModernMeshSmoothing
 	bool apply_modern_smoothing(MeshLoadContextClass * context);
-	bool modern_smoothing_pass(MeshLoadContextClass * context, bool building);
+	bool modern_smoothing_pass(MeshLoadContextClass * context, bool building, int mode = 0);	// mode 1: ModernMeshAO refinement
+	int modern_ao_role(bool * cross);	// GeneralsX @feature dhaap 27/12/2026 ModernMeshAO
 
 	// post-processing
 	void post_process();
@@ -345,6 +356,7 @@ protected:
 	// Jani: Adding this here temporarily... must fine better place
 	GapFillerClass *										GapFiller;
 	bool														HasBeenInUse;	// For debugging purposes!
+	bool														ModernAOBaked;	// GeneralsX @feature dhaap 27/12/2026 ModernMeshAO: looked at once
 
 	// GeneralsX @feature dhaap 25/12/2026 GraphicsMaster: authored triangles of a refined mesh
 	ShareBufferClass<TriIndex> *						StockPoly;

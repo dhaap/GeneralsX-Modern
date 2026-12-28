@@ -22,6 +22,7 @@
 #include "W3DDevice/GameClient/W3DBuildingDamage.h"
 #include "Common/GraphicsMaster.h"	// GeneralsX @feature dhaap 24/12/2026 GraphicsMaster: classic / modern view
 #include "W3DDevice/GameClient/W3DWallBreach.h"	// GeneralsX @feature dhaap 24/12/2026 ModernWallBreach
+#include "W3DDevice/GameClient/W3DVoxelDestruction.h"	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -74,7 +75,7 @@ namespace
 	};
 	struct Trickle { Coord3D pos; Real nx, ny; Int framesLeft; Real scale; };
 	/// a structure hit reported by the weapon code (GameClient::s_structureHitHook), handled on the next rendered frame
-	struct PendingHit { ObjectID victim; Coord3D pos; Coord3D from; Bool haveFrom; Real damage; Int type; Real radius; };
+	struct PendingHit { ObjectID victim; Coord3D pos; Coord3D from; Bool haveFrom; Real damage; Int type; Real radius; Bool exact; };
 	/// persistent impact holes of one structure, in its local space (so they move with it while it collapses)
 	struct Marks
 	{
@@ -320,7 +321,7 @@ namespace
 			case DAMAGE_EXPLOSION: case DAMAGE_CRUSH: case DAMAGE_ARMOR_PIERCING: case DAMAGE_SMALL_ARMS: case DAMAGE_GATTLING:
 			case DAMAGE_COMANCHE_VULCAN: case DAMAGE_JET_MISSILES: case DAMAGE_STEALTHJET_MISSILES: case DAMAGE_INFANTRY_MISSILE:
 			case DAMAGE_AURORA_BOMB: case DAMAGE_LAND_MINE: case DAMAGE_PARTICLE_BEAM: case DAMAGE_LASER: case DAMAGE_UNRESISTABLE:
-			case DAMAGE_SNIPER:
+			case DAMAGE_SNIPER: case DAMAGE_MOLOTOV_COCKTAIL:
 				return true;
 			default:
 				return false;
@@ -380,13 +381,23 @@ namespace
 		return sys;
 	}
 
-	enum WeaponClass { WC_BULLET, WC_SHELL, WC_HEAVY };
+	enum WeaponClass { WC_BULLET, WC_SHELL, WC_HEAVY, WC_HUGE };	// WC_HUGE: Scud Storm, nuke, MOAB, fuel-air, big bombs
+
+	/// GeneralsX @feature dhaap 28/12/2026 an explosive warhead (missile, rocket, bomb, shell burst, mine) blows a wide, scorched
+	/// crater out of a wall; a kinetic round (armour piercing, beam) punches a deeper, cleaner hole
+	Bool explosive(DamageType t)
+	{
+		return t == DAMAGE_EXPLOSION || t == DAMAGE_JET_MISSILES || t == DAMAGE_STEALTHJET_MISSILES || t == DAMAGE_INFANTRY_MISSILE
+			|| t == DAMAGE_AURORA_BOMB || t == DAMAGE_LAND_MINE || t == DAMAGE_UNRESISTABLE || t == DAMAGE_MOLOTOV_COCKTAIL;
+	}
 
 	WeaponClass classify(const PendingHit &h)
 	{
 		const DamageType t = (DamageType)h.type;
 		if (t == DAMAGE_SMALL_ARMS || t == DAMAGE_GATTLING || t == DAMAGE_COMANCHE_VULCAN || t == DAMAGE_SNIPER)
 			return WC_BULLET;
+		if (explosive(t) && (h.radius >= 60.0f || h.damage >= 900.0f))
+			return WC_HUGE;
 		if (h.radius >= 12.0f || h.damage >= 250.0f || t == DAMAGE_AURORA_BOMB)
 			return WC_HEAVY;
 		return WC_SHELL;
@@ -504,6 +515,138 @@ namespace
 			side.Set(1.0f, 0.0f, 0.0f);	// straight from above
 		side.Normalize();
 		const Real reach = gr * 2.0f + 20.0f;
+		// GeneralsX @feature dhaap 28/12/2026 The damage appears where the hit landed. Projectiles, missiles, bombs and blasts
+		// report where they went off; the surface nearest to that point is found on three lines through it: along the shot,
+		// from above (top attack, bombs, roof hits) and towards the building's middle (a blast beside the wall). Only weapons
+		// that report nothing but the victim's own position (instant hits) still get a spot of the facing side picked for them.
+		const Bool placed = h.exact || fabsf(h.pos.x - c->x) + fabsf(h.pos.y - c->y) + fabsf(h.pos.z - c->z) > 1.0f;
+		if (placed)
+		{
+			const Vector3 aim(h.pos.x, h.pos.y, h.pos.z), up(0.0f, 0.0f, 1.0f);
+			Vector3 mid(c->x - aim.X, c->y - aim.Y, c->z + 0.4f * hgt - aim.Z);
+			const Real midLen = mid.Length();
+			if (midLen > 0.5f)
+				mid *= 1.0f / midLen;
+			const Real back = 12.0f;
+			const Vector3 from[3] = { aim - dir * (h.exact ? reach : back), aim + up * back, aim - mid * back };
+			const Vector3 to[3] = { aim + dir * reach, aim - up * reach, aim + mid * reach };
+			Real best = 1.0e9f;
+			// A missile or shell aimed at the building flies on to its aim point inside it and reports that point: what shows
+			// is where its flight line went in through the wall. So for a point within the building's outline the first
+			// surface on the line from the shooter counts; the nearest-surface search is for blasts beside the building and
+			// for what comes from above.
+			const Bool within = (aim.X - c->x) * (aim.X - c->x) + (aim.Y - c->y) * (aim.Y - c->y) < gr * gr;
+			if (s_log)
+				fprintf(stderr, "[BLDGDMG] place: centre (%.0f %.0f %.0f) r %.0f h %.0f, dir (%.2f %.2f %.2f), within %d, shooter %d\n", c->x, c->y, c->z, gr, hgt, dir.X, dir.Y, dir.Z, (int)within, (int)h.haveFrom);
+			if (!h.exact && within)
+			{
+				Vector3 p, n;
+				Bool shows = false;
+				// what comes down from above (cruise missiles, ballistic missiles, bombs) goes off on the roof: a point
+				// with a roof right under it is a roof hit
+				if (castOnModel(d, aim + up * 3.0f, aim - up * std::max(7.0f, 0.35f * hgt), p, n, shows) && n.Z > 0.3f && p.Z > TheTerrainLogic->getGroundHeight(p.X, p.Y) + 4.0f)
+				{
+					best = 0.0f;
+					hit = p;
+					nrm = n;
+				}
+				else if (castOnModel(d, aim - dir * reach, aim + dir * 4.0f, p, n, shows))
+				{
+					// Ground weapons aim at the foot of a building, and the missile is drawn flying into the wall above it:
+					// a line that meets the wall in its lowest few units is lifted to where such a shot strikes, the lower
+					// part of the wall above the foot (the place along the wall stays the true one).
+					const Real ground = TheTerrainLogic->getGroundHeight(p.X, p.Y);
+					Bool ok = p.Z > ground + 4.0f;
+					if (!ok)
+					{
+						const Vector3 level(dir.X, dir.Y, 0.0f);
+						for (Int k = 0; k < 3 && !ok && level.Length() > 0.3f; ++k)
+						{
+							Vector3 lifted(p.X, p.Y, ground + std::max(4.0f, hgt * GameClientRandomValueReal(0.14f, 0.5f)));
+							Vector3 flat = level;
+							flat.Normalize();
+							ok = castOnModel(d, lifted - flat * 20.0f, lifted + flat * 10.0f, p, n, shows) && p.Z > ground + 2.0f;
+						}
+					}
+					if (ok)
+					{
+						best = 0.0f;
+						hit = p;
+						nrm = n;
+					}
+				}
+			}
+			for (Int k = 0; k < (h.exact ? 1 : 3) && best > 0.0f; ++k)
+			{
+				if (k == 2 && midLen <= 0.5f)
+					continue;
+				Vector3 p, n;
+				Bool shows = false;
+				if (!castOnModel(d, from[k], to[k], p, n, shows))
+					continue;
+				Real dist = (p - aim).Length();
+				if (p.Z < TheTerrainLogic->getGroundHeight(p.X, p.Y) + 1.2f)
+					dist += 8.0f;	// the foot of a wall or a pad only if nothing else is near
+				if (dist < best)
+				{
+					best = dist;
+					hit = p;
+					nrm = n;
+				}
+			}
+			// A projectile goes off on the building's collision shape, which is often a box around huts, yards and towers:
+			// the point may hang over a yard or above a low roof. Then the nearest standing wall or roof around it is
+			// looked for, level and slanting down, all the way round.
+			if (!h.exact && best > 5.0f)
+				for (Int k = 0; k < 16; ++k)
+				{
+					const Real a = 0.3927f * (Real)(k * 2 + (k >= 8 ? 1 : 0));
+					const Vector3 ray(cosf(a), sinf(a), k >= 8 ? -0.7f : 0.0f);
+					Vector3 p, n;
+					Bool shows = false;
+					if (!castOnModel(d, aim, aim + ray * 30.0f, p, n, shows))
+						continue;
+					Real dist = (p - aim).Length();
+					if (p.Z < TheTerrainLogic->getGroundHeight(p.X, p.Y) + 1.2f)
+						dist += 8.0f;
+					if (dist < best)
+					{
+						best = dist;
+						hit = p;
+						nrm = n;
+					}
+				}
+			if (h.exact ? best < 1.0e8f : best < std::max(30.0f, h.radius * 0.8f + 8.0f))
+			{
+				// Where the wall is already gone the next hit lands on what still stands around the breach (weapons keep
+				// striking the same spot of a building): the nearest standing surface around the point, searched outwards.
+				if (!h.exact && !bullet && W3DVoxelDestruction::isCarved(obj, hit - nrm * 0.4f))
+				{
+					Vector3 across;
+					Vector3::Cross_Product(nrm, up, &across);
+					if (across.Length() < 0.1f)
+						across.Set(1.0f, 0.0f, 0.0f);
+					across.Normalize();
+					Vector3 along;
+					Vector3::Cross_Product(across, nrm, &along);
+					for (Int k = 1; k <= 14; ++k)
+					{
+						const Real a = 2.4f * (Real)k + 0.7f * (Real)(((Int)(h.pos.x + h.pos.y)) & 7), r = 1.5f + 1.1f * (Real)k;
+						const Vector3 o = hit + across * (cosf(a) * r) + along * (sinf(a) * r);
+						Vector3 p, n;
+						Bool shows = false;
+						if (!castOnModel(d, o + nrm * back, o - nrm * back, p, n, shows))
+							continue;
+						if (p.Z < TheTerrainLogic->getGroundHeight(p.X, p.Y) + 1.2f || W3DVoxelDestruction::isCarved(obj, p - n * 0.4f))
+							continue;
+						hit = p;
+						nrm = n;
+						break;
+					}
+				}
+				return true;
+			}
+		}
 		Bool found = false;
 		const auto known = s_marks.find(h.victim);
 		const Marks *marks = known != s_marks.end() ? &known->second : nullptr;
@@ -730,7 +873,9 @@ namespace
 		// the shot's direction: from the shooter (aimed a little high), else level from the camera's side (a ground shooter)
 		const Vector3 target(h.pos.x, h.pos.y, h.pos.z);
 		Vector3 from;
-		if (h.haveFrom)
+		if (h.exact)
+			from.Set(s_eye.x, s_eye.y, s_eye.z);	// GeneralsX @feature dhaap 28/12/2026 dev: a placed hit comes down the line of sight, so it strikes what the camera sees at its spot
+		else if (h.haveFrom)
 			from.Set(h.from.x, h.from.y, h.from.z + 3.0f);
 		else
 		{
@@ -744,7 +889,7 @@ namespace
 		{
 			const Coord3D *c = d->getPosition();
 			const Vector3 toCentre(c->x - target.X, c->y - target.Y, 0.0f);
-			if (h.radius > 0.0f && toCentre.Length() > 0.6f * gr)
+			if (!h.exact && h.radius > 0.0f && toCentre.Length() > 0.6f * gr)
 				dir = toCentre;
 		}
 		if (dir.Length() < 1.0f)
@@ -756,20 +901,47 @@ namespace
 		switch (wc)
 		{
 			case WC_BULLET: holeR = GameClientRandomValueReal(0.6f, 0.85f); scorch = 0.15f; chunks = 2; dust = 1; s = 0.35f; break;
+			case WC_HUGE: holeR = 10.0f; scorch = 1.0f; chunks = 60; dust = 20; s = 2.0f; break;
 			case WC_HEAVY: holeR = std::min(10.0f, std::max(7.0f, h.radius * 0.45f)); scorch = 1.0f; chunks = 60; dust = 14; s = 1.6f; break;
 			default: holeR = std::min(3.8f, std::max(2.6f, 2.2f + h.damage / 80.0f)); scorch = 0.8f; chunks = 30; dust = 7; s = 1.0f; break;
 		}
 		Vector3 hit, nrm;
-		const Bool onModel = findSurface(obj, d, h, dir, gr, wc == WC_BULLET, wc != WC_BULLET && GraphicsMaster::userModern(TheGlobalData->m_modernWallBreach) ? holeR : 0.0f, hit, nrm);
+		// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: a carved volume needs no whole wall around it (corners and edges break too)
+		const Bool voxels = wc != WC_BULLET && W3DVoxelDestruction::enabled();
+		const Bool onModel = findSurface(obj, d, h, dir, gr, wc == WC_BULLET, wc != WC_BULLET && !voxels && GraphicsMaster::userModern(TheGlobalData->m_modernWallBreach) ? holeR : 0.0f, hit, nrm);
 		if (!onModel)
 		{
 			if (s_log)
 				fprintf(stderr, "[BLDGDMG] miss %s at (%.0f, %.0f, %.0f)\n", obj->getTemplate()->getName().str(), h.pos.x, h.pos.y, h.pos.z);
 			return;
 		}
+		// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: shells and blasts carve the building's voxel grid (W3DVoxelDestruction) instead of adding one of the
+		// eight holes; a building without a grid keeps the old holes. Bullets chip the surface as before.
+		std::vector<W3DVoxelDestruction::Piece> knocked, fallen;
+		Bool carved = false;
+		if (voxels)
+		{
+			Real carveR = wc == WC_HUGE ? std::min(20.0f, std::max(14.0f, h.radius * 0.22f))
+				: (wc == WC_HEAVY ? std::min(14.0f, std::max(9.0f, h.radius * 0.6f)) : holeR * 1.1f);
+			// GeneralsX @feature dhaap 28/12/2026 a blast that went off away from the wall takes less out of it, down to a scorch
+			// at the edge of its reach; the wall next to the burst gets the full crater
+			const Real away = (hit - target).Length();
+			// (measured from the building's outline: a hit on its collision shape is a hit, however far the nearest wall is)
+			const Coord3D *oc = d->getPosition();
+			const Real outside = sqrtf((h.pos.x - oc->x) * (h.pos.x - oc->x) + (h.pos.y - oc->y) * (h.pos.y - oc->y)) - gr;
+			if (h.radius > 1.0f && outside > 0.0f)
+				carveR *= std::max(0.12f, 1.0f - outside / std::max(6.0f, h.radius));
+			const Real blast = explosive((DamageType)h.type) ? 1.0f : 0.0f;
+			if (blast > 0.5f)
+				dust = dust * 3 / 2;	// an explosion throws up more dust than a solid shot
+			carved = W3DVoxelDestruction::carve(obj, d, hit, nrm, dir, carveR, scorch, blast, &knocked, &fallen);
+			if (s_log)
+				fprintf(stderr, "[BLDGDMG] carve %s type %d class %d: reported (%.0f %.0f %.0f), surface (%.0f %.0f %.0f), %.1f apart, r %.1f, blast %.0f\n",
+					obj->getTemplate()->getName().str(), h.type, (int)wc, target.X, target.Y, target.Z, hit.X, hit.Y, hit.Z, away, carveR, blast);
+		}
 		if (wc == WC_BULLET)
 			addChip(h.victim, d, hit, nrm, holeR, frame);
-		else
+		else if (!carved)
 			addMark(h.victim, d, hit, nrm, holeR, scorch, frame);
 		chunks = (Int)(chunks * s_chunkScale);
 		dust = (Int)(dust * s_dustScale);
@@ -779,7 +951,8 @@ namespace
 		const Real hl = sqrtf(nrm.X * nrm.X + nrm.Y * nrm.Y);
 		const Real nx = hl > 0.01f ? nrm.X / hl : 0.0f, ny = hl > 0.01f ? nrm.Y / hl : 0.0f;
 		const Real base = GameClientRandomValueReal(0.52f, 0.62f);	// concrete
-		if (ParticleSystem *cs = system(s_chunkSys, 0))
+		// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: a carved building throws solid debris of its own (W3DVoxelDestruction), no sprites
+		if (ParticleSystem *cs = carved ? nullptr : system(s_chunkSys, 0))
 		{
 			const Int n = std::min((Int)W3DBuildingDamage::MAX_CHUNKS - (Int)s_chunks.size(), chunks);
 			for (Int i = 0; i < n; ++i)
@@ -804,7 +977,7 @@ namespace
 				k.vx = ox * v; k.vy = oy * v;
 				k.vz = oz * v + GameClientRandomValueReal(0.1f, 0.6f);
 				const Real r = GameClientRandomValueReal(0.0f, 1.0f);
-				k.size = (r < 0.6f ? GameClientRandomValueReal(0.6f, 1.3f) : (r < 0.9f ? GameClientRandomValueReal(1.4f, 2.4f) : GameClientRandomValueReal(2.5f, 3.6f))) * (wc == WC_BULLET ? 0.5f : (wc == WC_HEAVY ? 1.3f : 1.0f));
+				k.size = (r < 0.6f ? GameClientRandomValueReal(0.6f, 1.3f) : (r < 0.9f ? GameClientRandomValueReal(1.4f, 2.4f) : GameClientRandomValueReal(2.5f, 3.6f))) * (wc == WC_BULLET ? 0.5f : (wc >= WC_HEAVY ? 1.3f : 1.0f));
 				k.angle = GameClientRandomValueReal(0.0f, 6.28f);
 				k.spin = GameClientRandomValueReal(-0.3f, 0.3f);
 				k.stage = 0;
@@ -814,6 +987,17 @@ namespace
 				s_chunks.push_back(k);
 			}
 		}
+		// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: what lost its support comes down (solid debris of W3DVoxelDestruction), with dust where it broke off
+		if (!fallen.empty())
+			if (ParticleSystem *ks = system(s_kickSys, 4))
+				for (const W3DVoxelDestruction::Piece &pc : fallen)
+				{
+					setColour(ks, base * 1.2f, base * 1.14f, base * 1.05f);
+					ks->m_startSize.setRange(2.5f * pc.size, 4.5f * pc.size);
+					setVel(ks, nrm.X * 0.1f + GameClientRandomValueReal(-0.05f, 0.05f), nrm.Y * 0.1f + GameClientRandomValueReal(-0.05f, 0.05f), -0.03f);
+					const Coord3D q = { pc.pos.X, pc.pos.Y, pc.pos.Z };
+					ks->emitModern(q, q, 1);
+				}
 		Real wx, wy, wk;
 		breeze(wx, wy, wk);
 		if (ParticleSystem *ds = system(s_dustSys, 2))
@@ -832,13 +1016,13 @@ namespace
 		{
 			Trickle t;
 			t.pos = p; t.nx = nx; t.ny = ny; t.scale = s;
-			t.framesLeft = wc == WC_HEAVY ? 70 : 45;
+			t.framesLeft = wc >= WC_HEAVY ? 70 : 45;
 			if (s_trickles.size() < 24)
 				s_trickles.push_back(t);
 			// pieces that dropped straight down pile up at the foot of the wall below the hole
-			if (ParticleSystem *bs = baseSystem())
+			if (ParticleSystem *bs = carved ? nullptr : baseSystem())
 			{
-				const Int pile = wc == WC_HEAVY ? 80 : 40;
+				const Int pile = wc >= WC_HEAVY ? 80 : 40;
 				for (Int i = 0; i < pile; ++i)
 				{
 					// a heap against the wall: dense and big at the foot, thinning out
@@ -846,7 +1030,7 @@ namespace
 					const Real lx = p.x + nx * (0.3f + 3.0f * out * out) + GameClientRandomValueReal(-0.8f, 0.8f) * holeR;
 					const Real ly = p.y + ny * (0.3f + 3.0f * out * out) + GameClientRandomValueReal(-0.8f, 0.8f) * holeR;
 					const Real sz = (GameClientRandomValueReal(0.0f, 1.0f) < 0.4f ? GameClientRandomValueReal(0.6f, 1.2f) : GameClientRandomValueReal(1.6f, 3.6f))	// fine skirt + lumps
-						* (1.2f - 0.5f * out) * (wc == WC_HEAVY ? 1.4f : 1.0f);
+						* (1.2f - 0.5f * out) * (wc >= WC_HEAVY ? 1.4f : 1.0f);
 					const Real shade = GameClientRandomValueReal(0.6f, 0.85f);	// dusty, in the wall's shade
 					setColour(bs, shade, shade * 0.97f, shade * 0.92f);
 					bs->m_startSize.setRange(sz, sz);
@@ -886,6 +1070,7 @@ namespace
 		h.damage = damage;
 		h.type = damageType;
 		h.radius = radius;
+		h.exact = W3DBuildingDamage::s_devExactHit;
 		// bullets of one burst: one chip per frame and building is enough
 		if (h.type == DAMAGE_SMALL_ARMS || h.type == DAMAGE_GATTLING || h.type == DAMAGE_COMANCHE_VULCAN)
 			for (const PendingHit &o : s_pending)
@@ -1273,12 +1458,15 @@ namespace
 	}
 }
 
+Bool W3DBuildingDamage::s_devExactHit = false;
+
 void W3DBuildingDamage::reset()
 {
 	// the particle manager drops its systems and the game client its drawables with the map
 	s_chunkSys = s_restSys = s_dustSys = s_gritSys = s_kickSys = s_baseSys = INVALID_PARTICLE_SYSTEM_ID;
 	s_pending.clear();
 	W3DWallBreach::beginFrame();	// its rooms live in s_marks
+	W3DVoxelDestruction::reset();	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction
 	s_marks.clear();
 	s_chunks.clear();
 	s_trickles.clear();
@@ -1293,6 +1481,7 @@ void W3DBuildingDamage::update(CameraClass *camera)
 		|| TheGameLogic == nullptr || TheParticleSystemManager == nullptr || TheTerrainLogic == nullptr || camera == nullptr)
 	{
 		GameClient::s_structureHitHook = nullptr;
+		W3DVoxelDestruction::clear();	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction
 		if (!s_marks.empty() || !s_chunks.empty() || !s_pending.empty())
 		{
 			publishMarks(TRUE);
@@ -1326,7 +1515,25 @@ void W3DBuildingDamage::update(CameraClass *camera)
 				hitResponse(h, frame);
 		s_pending.clear();
 		stepChunks(frame);
+		// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: a puff of dust where a big piece of debris comes down
+		{
+			W3DVoxelDestruction::Piece hits[24];
+			const Int n = W3DVoxelDestruction::takeImpacts(hits, 24);
+			ParticleSystem *ks = n > 0 ? system(s_kickSys, 4) : nullptr;
+			for (Int i = 0; ks != nullptr && i < n; ++i)
+			{
+				setColour(ks, 0.7f, 0.66f, 0.6f);
+				ks->m_startSize.setRange(1.6f * hits[i].size, 2.8f * hits[i].size);
+				setVel(ks, GameClientRandomValueReal(-0.04f, 0.04f), GameClientRandomValueReal(-0.04f, 0.04f), 0.05f);
+				const Coord3D p = { hits[i].pos.X, hits[i].pos.Y, hits[i].pos.Z + 0.4f };
+				ks->emitModern(p, p, 1);
+			}
+		}
 		stepTrickles();
 	}
 	publishMarks(FALSE, GraphicsMaster::isClassic());
+	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: switched off in the options while buildings are carved: they are whole again
+	if (!W3DVoxelDestruction::enabled())
+		W3DVoxelDestruction::clear();
+	W3DVoxelDestruction::update(GraphicsMaster::isClassic());
 }

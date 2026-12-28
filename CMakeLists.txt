@@ -108,6 +108,7 @@ else()
 endif()
 include(cmake/lzhl.cmake)
 include(cmake/stb.cmake)
+include(cmake/effekseer.cmake)	# GeneralsX @feature dhaap 27/12/2026 ModernEffekseer (after dx8.cmake: uses the DXVK headers)
 
 # GeneralsX @bugfix fbraz 10/03/2026 Include openal.cmake here (before Core subdirectory)
 # so OpenAL::OpenAL target is available when Core/GameEngineDevice/CMakeLists.txt processes.
@@ -122,7 +123,7 @@ include(cmake/miniaudio.cmake)
 # GeneralsX @feature dhaap 27/12/2026 Version of the GeneralsX Modern mod: the single definition. Shown in the main menu and
 # compared with the release tags (vMAJOR.MINOR.PATCH) of github.com/dhaap/GeneralsX-Modern by the update checker.
 # Release builds pass -DGENERALSX_MODERN_VERSION=<the tag without the v>.
-set(GENERALSX_MODERN_VERSION "1.1.0" CACHE STRING "GeneralsX Modern version (MAJOR.MINOR.PATCH, no leading v)")
+set(GENERALSX_MODERN_VERSION "1.1.1" CACHE STRING "GeneralsX Modern version (MAJOR.MINOR.PATCH, no leading v)")
 if(NOT GENERALSX_MODERN_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
     message(FATAL_ERROR "GENERALSX_MODERN_VERSION must look like 1.2.3, got '${GENERALSX_MODERN_VERSION}'")
 endif()

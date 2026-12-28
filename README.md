@@ -22,6 +22,8 @@ All three find your Zero Hour, or ask for its folder, and copy it to a folder of
 - Per-pixel materials for units, buildings and terrain
 - Explosions, smoke and dust that react to light and to shockwaves
 - Buildings that take damage where they are hit, open real holes and collapse
+- Walls that break open where shells land, with solid debris, and camera motion blur
+- Ambient occlusion for every original model, computed when the model loads
 - Rain, snow, sandstorms, lightning, moving clouds and height fog
 - Refracting water with caustics, foam and wakes
 - Every effect is its own `Modern... = yes/no` line in `Options.ini`
@@ -78,12 +80,12 @@ Built in Docker on Ubuntu 24.04, together with the DXVK fork the modern look nee
 
 ```bash
 python3 -m pip install dmgbuild
-./scripts/installer/macos/build-dmg.sh 1.0.0
+./scripts/installer/macos/build-dmg.sh 1.1.1
 
 ./scripts/build/windows/package-windows.sh
-./scripts/installer/windows/build-setup.sh 1.0.0
+./scripts/installer/windows/build-setup.sh 1.1.1
 
-./scripts/installer/linux/build-tarball.sh 1.0.0
+./scripts/installer/linux/build-tarball.sh 1.1.1
 ```
 
 The first makes the disk image from the macOS build. The other two make the Windows setup program from the Windows build, with NSIS in Docker. The last packs the Linux build, its libraries and `install.sh` into one archive.

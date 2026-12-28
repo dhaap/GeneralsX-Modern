@@ -106,6 +106,11 @@ public:
 	// GeneralsX @feature dhaap 08/12/2026 ModernSky: gradient sky + cloud layer behind the opaque world of the main view
 	// (RTS3DScene::Flush at the opaque split, before water / translucent / particles); only where nothing was drawn.
 	void renderModernSky(const CameraClass &camera);
+	// GeneralsX @perf dhaap 27/12/2026 the sky is drawn at the next point where the scene target is bound anyway (with the
+	// AO multiply after the depth prepass) instead of in a render pass of its own: one multisampled scene-target store +
+	// load less per frame. Same draw, same place in the order of everything that reads or writes the scene colour.
+	void setPendingSky(const CameraClass *camera);
+	void flushPendingSky();
 
 	// GeneralsX @feature dhaap 07/12/2026 ModernTAA (W3DTemporalAA.cpp): beginTAAFrame (RTS3DScene::Render, main scene, before the opaque
 	// world) turns on the sub-pixel projection jitter; the accumulation runs at the AO split (applySceneAOInScene), which
@@ -132,7 +137,10 @@ private:
 	void renderContactHalf(bool afterAO);
 	// GeneralsX @feature dhaap 30/11/2026 ModernSSGI / ModernSSR resources (opaque copy, half-res bounce)
 	bool ensureSplitTargets(D3DFORMAT format, bool needGI);
-	void renderSSGI(IDirect3DSurface8 *sceneTarget, IDirect3DSurface8 *sceneDepth);
+	// GeneralsX @perf dhaap 27/12/2026 split in two: the half-res march runs before the in-scene composites (ground blend,
+	// weathering, metal SSR) so those and the SSGI composite share one render pass on the scene target
+	void renderSSGIHalf();
+	void renderSSGIComposite(IDirect3DSurface8 *sceneTarget, IDirect3DSurface8 *sceneDepth);
 	// GeneralsX @feature dhaap 30/11/2026 ModernAtmosphere: aerial-perspective haze from the camera depth, blended onto target (the post chain's current
 	// source surface, before the colour grade). False when skipped.
 	bool applyAtmosphere(IDirect3DSurface8 *target, IDirect3DSurface8 *depth = nullptr, bool inScene = false);
@@ -146,6 +154,11 @@ private:
 	// GeneralsX @feature dhaap 08/12/2026 ModernHeatHaze: half-res distortion mask from the W3DHeatHaze sources, then src -> m_hazeTexture with
 	// offset UVs. Returns the new source texture, or src when skipped.
 	IDirect3DTexture8 *applyHeatHaze(IDirect3DTexture8 *src);
+	// GeneralsX @feature dhaap 27/12/2026 ModernMotionBlur (W3DMotionBlur.cpp): src -> m_mblurTexture, blurred along the camera reprojection
+	// velocity and the screen velocity of fast objects. Returns src untouched when nothing moves fast enough (no pass), while
+	// the game is paused / frozen and on the first frame after a camera cut.
+	IDirect3DTexture8 *applyMotionBlur(IDirect3DTexture8 *src);
+	void releaseMotionBlurTargets();
 	void releaseHeatHazeTargets();
 	// GeneralsX @feature dhaap 08/12/2026 ModernReadability: CAS sharpening + unit contour (ReadabilityPS) from the graded src into m_readTexture.
 	// Returns the new source texture, or src when skipped.
@@ -347,6 +360,8 @@ private:
 	IDirect3DTexture8 *m_giHalfTexture;
 	IDirect3DSurface8 *m_giHalfSurface;
 	bool m_opaqueCopyValid;
+	const CameraClass *m_pendingSkyCamera;	// GeneralsX @perf dhaap 27/12/2026 setPendingSky
+	unsigned m_pendingSkySRGBMask;
 	bool m_splitTargetsFailed;
 	// GeneralsX @feature dhaap 30/11/2026 ModernAtmosphere resources/state
 	DWORD m_psAtmosphere;
@@ -373,6 +388,12 @@ private:
 	IDirect3DSurface8 *m_hazeSurface = nullptr;
 	D3DFORMAT m_hazeFormat = D3DFMT_UNKNOWN;
 	bool m_hazeTargetFailed = false;
+	// GeneralsX @feature dhaap 27/12/2026 ModernMotionBlur resources
+	DWORD m_psMotionBlur = 0;
+	IDirect3DTexture8 *m_mblurTexture = nullptr;
+	IDirect3DSurface8 *m_mblurSurface = nullptr;
+	D3DFORMAT m_mblurFormat = D3DFMT_UNKNOWN;
+	bool m_mblurTargetFailed = false;
 	// GeneralsX @feature dhaap 08/12/2026 ModernReadability resources
 	DWORD m_psReadability = 0;
 	IDirect3DTexture8 *m_readTexture = nullptr;

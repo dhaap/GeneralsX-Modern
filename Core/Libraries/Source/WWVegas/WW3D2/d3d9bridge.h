@@ -48,6 +48,10 @@ namespace GXBridge
 
 	bool Is_Available();
 
+	// GeneralsX @feature dhaap 27/12/2026 ModernEffekseer: called at the start of every Shutdown (device release / replacement), so a
+	// client of Get_Device9() can let go of the device first. Registered once, never removed.
+	void Add_Shutdown_Callback(void (*callback)());
+
 	// The wrapped IDirect3DDevice9 (not AddRef'd), null without the bridge. Callers include d3d9.h themselves and keep
 	// the coherence contract above.
 	void *Get_Device9();

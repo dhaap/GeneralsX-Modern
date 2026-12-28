@@ -9,7 +9,8 @@
 //   c9     fog (start, end, 1/(end-start), enabled)
 //   c36-39 WorldView
 //   c40-43 Projection
-//   c44    x = range fog (0/1)
+//   c44    x = range fog (0/1), y = strength of the baked per-vertex occlusion (ModernMeshAO; 0 when the
+//          vertex buffer has no second colour)
 float4x4 World     : register(c4);
 float4   FogParams : register(c9);
 float4x4 WorldView : register(c36);
@@ -21,6 +22,7 @@ struct VSIn
 	float3 pos    : POSITION;
 	float3 normal : NORMAL;
 	float4 color  : COLOR0;
+	float4 ao     : COLOR1;	// GeneralsX @feature dhaap 27/12/2026 ModernMeshAO: occlusion baked at load (1 = open); only present with D3DFVF_SPECULAR
 	float2 uv     : TEXCOORD0;
 };
 
@@ -31,6 +33,7 @@ struct VSOut
 	float4 worldPosFog : TEXCOORD1;	// xyz = world position, w = fog factor (1 = no fog)
 	float3 normal      : TEXCOORD2;	// world-space normal (unnormalized)
 	float4 color       : COLOR0;
+	float4 ao          : COLOR1;	// GeneralsX @feature dhaap 27/12/2026 ModernMeshAO: x = occlusion, 1 when off
 };
 
 VSOut main(VSIn i)
@@ -50,5 +53,7 @@ VSOut main(VSIn i)
 
 	o.uv = i.uv;
 	o.color = i.color;
+	float aoOn = step(1e-4, FogMode.y);
+	o.ao = float4(lerp(1.0, lerp(1.0, i.ao.r, FogMode.y), aoOn), 1.0, 1.0, 1.0);
 	return o;
 }

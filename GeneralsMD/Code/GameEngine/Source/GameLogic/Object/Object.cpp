@@ -4733,6 +4733,10 @@ void Object::onDie( DamageInfo *damageInfo )
 	m_hasDiedAlready = true;
 #endif
 
+	// GeneralsX @feature dhaap 27/12/2026 ModernCookOff: client-only notice (reads this object, changes nothing in the logic)
+	if (GameClient::s_vehicleDiedHook != nullptr && isKindOf(KINDOF_VEHICLE))
+		GameClient::s_vehicleDiedHook(this, damageInfo->in.m_deathType == DEATH_CRUSHED || damageInfo->in.m_deathType == DEATH_SPLATTED);
+
 	Bool selfInflicted = (damageInfo->in.m_sourceID == getID());
 
 	// FIRST, call our die modules.

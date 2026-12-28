@@ -858,7 +858,11 @@ Try improving the fit to vertical surfaces like cliffs.
 	//check if there is anything to draw and fill vertex buffer
 	if (m_edgesToFlush >= 2)
 	{
-		DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexBuffer);
+		// GeneralsX @perf dhaap 27/12/2026 D3DLOCK_DISCARD: every vertex drawn below is rewritten here each frame. A plain
+		// lock of this dynamic buffer made the driver wait until the GPU had finished the previous frame's track draws
+		// (DXVK: WaitForResource), which blocked the main thread for 7-15 ms in the middle of every frame with track marks.
+		// The frame is no faster while the GPU is the limit (the wait moves to Present), but CPU and GPU now overlap.
+		DX8VertexBufferClass::WriteLockClass lockVtxBuffer(m_vertexBuffer, D3DLOCK_DISCARD);
 		VertexFormatXYZDUV1 *verts = (VertexFormatXYZDUV1*)lockVtxBuffer.Get_Vertex_Array();
 		trackStartIndex=0;
 

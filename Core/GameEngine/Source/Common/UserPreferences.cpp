@@ -33,6 +33,7 @@
 //-----------------------------------------------------------------------------
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include <filesystem>	// GeneralsX @build dhaap 26/12/2026 before the GameSpy headers: on Windows they define min / max macros
+#include "WWLib/GXFsPath.h"
 
 //-----------------------------------------------------------------------------
 // USER INCLUDES //////////////////////////////////////////////////////////////
@@ -189,7 +190,7 @@ Bool UserPreferences::write()
 
 #if !defined(_MSC_VER) || (_MSC_VER >= 1914)
 	// GeneralsX @feature fbraz3 03/09/2026 Ensure parent directory exists before writing preferences
-	std::filesystem::path filePath(m_filename.str());
+	std::filesystem::path filePath = GX_Fs_Path(m_filename.str());	// GeneralsX @bugfix dhaap 28/12/2026 ANSI, not UTF-8, on Windows
 	std::filesystem::path parentDir = filePath.parent_path();
 	if (!parentDir.empty())
 	{

@@ -56,10 +56,14 @@ public:
 	virtual void invalidateBuffers() override;
 	virtual void invalidateTexture() override;
 	virtual void addScorch(Vector3 location, Real radius, Scorches type) override;
+	/// GeneralsX @feature dhaap 27/12/2026 fuel-air blast: while stockRadius >= 0 the scorches added are burnt ground only (no crater,
+	/// drawn as given) and the classic view draws them with stockRadius (0 = not at all); < 0 = as usual
+	static void setBurnOnly(Real stockRadius) { s_burnOnlyStock = stockRadius; }
 	virtual void drawScorches(WorldHeightMap& map) override;    ///< Draws the scorch mark polygons in m_vertexScorch.
 	virtual void keepScorches(Bool restore) override;
 
 private:
+	static Real s_burnOnlyStock;
 	typedef struct
 	{
 		Vector3 location;

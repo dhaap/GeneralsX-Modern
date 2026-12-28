@@ -31,6 +31,28 @@
 #endif
 #endif
 
+// GeneralsX @feature dhaap 27/12/2026 ModernEffekseer (both variants below call these from Shutdown)
+namespace
+{
+	const int kMaxShutdownCallbacks = 4;
+	void (*s_shutdownCallbacks[kMaxShutdownCallbacks])() = {};
+	int s_numShutdownCallbacks = 0;
+	void runShutdownCallbacks()
+	{
+		for (int i = 0; i < s_numShutdownCallbacks; ++i)
+			s_shutdownCallbacks[i]();
+	}
+}
+
+void GXBridge::Add_Shutdown_Callback(void (*callback)())
+{
+	for (int i = 0; i < s_numShutdownCallbacks; ++i)
+		if (s_shutdownCallbacks[i] == callback)
+			return;
+	if (callback != nullptr && s_numShutdownCallbacks < kMaxShutdownCallbacks)
+		s_shutdownCallbacks[s_numShutdownCallbacks++] = callback;
+}
+
 #ifdef GX_HAS_D3D9_BRIDGE
 
 #include <d3d9.h>
@@ -104,6 +126,7 @@ void GXBridge::Init(IUnknown *device)
 
 void GXBridge::Shutdown()
 {
+	runShutdownCallbacks();	// GeneralsX @feature dhaap 27/12/2026 ModernEffekseer
 	Unbind_RT1();
 	Unbind_Cloud_Texture();
 	if (s_cloudTex) { s_cloudTex->Release(); s_cloudTex = nullptr; }	// GeneralsX @feature dhaap 08/12/2026 ModernCloudShadows
@@ -464,7 +487,7 @@ void GXBridge::Clear_Instancing()
 #else	// no d3d9.h (WebGPU / legacy toolchains): the bridge is never available
 
 void GXBridge::Init(IUnknown *) {}
-void GXBridge::Shutdown() {}
+void GXBridge::Shutdown() { runShutdownCallbacks(); }
 void GXBridge::On_Reset() {}
 bool GXBridge::Is_Available() { return false; }
 void GXBridge::Set_SRGB_Mask(unsigned) {}

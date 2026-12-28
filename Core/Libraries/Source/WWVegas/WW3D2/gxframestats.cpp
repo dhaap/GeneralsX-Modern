@@ -28,6 +28,7 @@
 
 int GXFrameStats::s_enabled = -1;
 double GXFrameStats::s_sectionMs[GXFS_COUNT] = {};
+double GXFrameStats::s_totalMs[GXFS_COUNT] = {};
 
 namespace
 {
@@ -40,6 +41,11 @@ namespace
 	std::chrono::steady_clock::time_point s_windowStart;
 	bool s_haveLast = false;
 	const char *const s_sectionNames[GXFS_COUNT] = { "draw", "prert", "shadow", "terrain", "mesh", "post", "ui", "present", "zpre" };	// GeneralsX @feature dhaap 30/11/2026 + zpre (ModernAO depth prepass)
+}
+
+const char *GXFrameStats::Name(GXFrameSection section)
+{
+	return s_sectionNames[section];
 }
 
 void GXFrameStats::Init()

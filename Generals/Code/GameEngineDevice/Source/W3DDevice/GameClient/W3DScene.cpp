@@ -62,6 +62,7 @@
 #include "W3DDevice/GameClient/W3DCustomScene.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
 #include "W3DDevice/GameClient/W3DWallBreach.h"	// GeneralsX @feature dhaap 24/12/2026 ModernWallBreach
+#include "W3DDevice/GameClient/W3DVoxelDestruction.h"	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction
 #include "WW3D2/camera.h"
 #include "WW3D2/dx8renderer.h"
 #include "WW3D2/sortingrenderer.h"
@@ -828,7 +829,10 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 
 	// GeneralsX @feature dhaap 24/12/2026 ModernWallBreach: the rooms behind cut holes go first, the walls are drawn over them
 	if (m_customPassMode == SCENE_PASS_DEFAULT && Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE)
+	{
 		W3DWallBreach::render(rinfo.Camera);
+		W3DVoxelDestruction::render(rinfo.Camera);	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: the insides of carved buildings
+	}
 
 	TheDX8MeshRenderer.Flush();	//draw all non-translucent objects.
 
@@ -859,8 +863,10 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 		// water reflection pass), before the water / translucent meshes / particles blend over it
 		if (TheW3DPostProcess != nullptr && TheGlobalData->isModernSky() && !ShaderClass::Is_Backface_Culling_Inverted() &&
 			TheW3DPostProcess->isPostProcessActive())
-			TheW3DPostProcess->renderModernSky(rinfo.Camera);
+			TheW3DPostProcess->setPendingSky(&rinfo.Camera);	// GeneralsX @perf dhaap 27/12/2026 drawn with the AO multiply's render pass (W3DPostProcess.h)
 		renderSceneDepth(rinfo);	// no-op unless ModernAO
+		if (TheW3DPostProcess != nullptr)
+			TheW3DPostProcess->flushPendingSky();	// not drawn yet (no in-scene split this frame): here, as before
 	}
 
 	WW3D::Render_And_Clear_Static_Sort_Lists(rinfo);	//draws things like water
@@ -1224,6 +1230,8 @@ void RTS3DScene::Render(RenderInfoClass & rinfo)
 	LightEnvironmentClass::Set_Per_Pixel_Lighting(TheGlobalData->isModernPerPixelLighting());
 	// GeneralsX @feature dhaap 29/11/2026 MeshLit detail normal maps / specular mask (ModernNormalMaps)
 	DX8MeshRendererClass::Set_Normal_Maps(TheGlobalData->isModernNormalMaps());
+	// GeneralsX @feature dhaap 27/12/2026 ModernMeshAO: strength of the baked vertex occlusion (0 = off; the bake itself is done at load)
+	DX8MeshRendererClass::Set_Mesh_AO(TheGlobalData->isModernMeshAO() ? TheGlobalData->m_modernMeshAOStrength : 0.0f);
 	// GeneralsX @feature dhaap 30/11/2026 MeshLit material look (ModernMaterials)
 	DX8MeshRendererClass::Set_Materials(TheGlobalData->isModernMaterials());
 	// GeneralsX @feature dhaap 30/11/2026 ModernFacadeLighting: facade height gradient + ground bounce (static MeshLit meshes)

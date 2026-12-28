@@ -57,7 +57,8 @@ public:
 	static bool Is_Depth_Pass() { return DepthPass; }
 
 	// Caster draws (called through SunShadowMapClass::Begin_Caster / Begin_Tree_Caster during the pass).
-	static bool Begin_Caster(const Matrix4x4& world, bool alpha_test, float alpha_ref);
+	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: voxel_tex / voxel_params (RenderObjClass::Get_Voxel_Cut) clip the carved volume
+	static bool Begin_Caster(const Matrix4x4& world, bool alpha_test, float alpha_ref, void* voxel_tex = nullptr, const float* voxel_params = nullptr);
 	static bool Begin_Tree_Caster(const Vector4* sway, int count, float alpha_ref,
 		const Vector4* wind = nullptr);	// GeneralsX @feature dhaap 08/12/2026 ModernWind: c20-22 wind constants -> the TreeWind depth program
 
@@ -102,6 +103,8 @@ private:
 	static D3DVIEWPORT8					SavedViewport;
 	static DWORD							SavedStates[4];
 	static ShaderProgramClass*			DepthProgram;
+	static ShaderProgramClass*			CutDepthProgram;	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction
+	static bool								CutBound;
 	static ShaderProgramClass*			TreeDepthProgram;
 	static ShaderProgramClass*			TreeWindDepthProgram;	// GeneralsX @feature dhaap 08/12/2026 ModernWind
 

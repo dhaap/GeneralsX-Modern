@@ -38,6 +38,9 @@
 #include "WW3D2/ww3d.h"
 #include "WW3D2/texturefilter.h"
 
+#ifdef _WIN32
+#include "WWLib/GXWinDiag.h"
+#endif
 #include "Common/GlobalData.h"
 
 #define DEFINE_TERRAIN_LOD_NAMES
@@ -175,7 +178,10 @@ GlobalData* GlobalData::m_theOriginal = nullptr;
 	{ "ModernProjectiles",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernProjectiles ) }, // GeneralsX  dhaap 17/12/2026 ModernProjectiles
 	{ "ModernSmoke",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernSmoke ) }, // GeneralsX  dhaap 24/12/2026 ModernSmoke
 	{ "ModernFireballs",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernFireballs ) }, // GeneralsX @feature dhaap 24/12/2026 ModernFireballs
+	{ "ModernEffekseer",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernEffekseer ) }, // GeneralsX @feature dhaap 27/12/2026 ModernEffekseer
 	{ "ModernNuke",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernNuke ) }, // GeneralsX @feature dhaap 25/12/2026 ModernNuke: nuclear detonations with a rolling mushroom cloud (W3DNukeFX)
+	{ "ModernCookOff",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernCookOff ) }, // GeneralsX @feature dhaap 27/12/2026 ModernCookOff
+	{ "ModernMotionBlur",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernMotionBlur ) }, // GeneralsX @feature dhaap 27/12/2026 ModernMotionBlur
 	{ "ModernHUD",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernHUD ) }, // GeneralsX @feature dhaap 25/12/2026 ModernHUD: nuclear detonations with a rolling mushroom cloud (W3DNukeFX)
 	{ "ModernMissileLaunch",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernMissileLaunch ) }, // GeneralsX @feature dhaap 24/12/2026 ModernMissileLaunch
 	{ "ModernCraters",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernCraters ) }, // GeneralsX @feature dhaap 11/12/2026 ModernCraters
@@ -184,6 +190,7 @@ GlobalData* GlobalData::m_theOriginal = nullptr;
 	{ "ModernDestruction",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernDestruction ) }, // GeneralsX @feature dhaap 11/12/2026 ModernDestruction
 	{ "ModernBuildingDamage",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernBuildingDamage ) }, // GeneralsX @feature dhaap 22/12/2026 ModernBuildingDamage
 	{ "ModernWallBreach",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernWallBreach ) }, // GeneralsX @feature dhaap 24/12/2026 ModernWallBreach: holes cut through walls (needs ModernBuildingDamage)
+	{ "ModernVoxelDestruction",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernVoxelDestruction ) }, // GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: buildings break apart where they are hit (voxel grid; needs ModernBuildingDamage)
 	{ "ModernVehicleDust",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernVehicleDust ) }, // GeneralsX @feature dhaap 11/12/2026 ModernVehicleDust
 	{ "ModernBlastWaves",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernBlastWaves ) }, // GeneralsX @feature dhaap 11/12/2026 ModernBlastWaves
 	{ "ModernCloudGaps",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernCloudGaps ) }, // GeneralsX @feature dhaap 11/12/2026 ModernCloudGaps
@@ -191,6 +198,8 @@ GlobalData* GlobalData::m_theOriginal = nullptr;
 	{ "ModernGroundBlend",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernGroundBlend ) }, // GeneralsX @feature dhaap 10/12/2026 ModernGroundBlend
 	{ "ModernTerrainRelief",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernTerrainRelief ) }, // GeneralsX @feature dhaap 10/12/2026 ModernTerrainRelief
 	{ "ModernWeathering",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernWeathering ) }, // GeneralsX @feature dhaap 10/12/2026 ModernWeathering
+	{ "ModernMeshAO",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernMeshAO ) }, // GeneralsX @feature dhaap 27/12/2026 ModernMeshAO
+	{ "ModernMeshAOStrength",	INI::parseReal,				nullptr,			offsetof( GlobalData, m_modernMeshAOStrength ) }, // GeneralsX @feature dhaap 27/12/2026 ModernMeshAO
 	{ "ModernTerrainMesh",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernTerrainMesh ) }, // GeneralsX @feature dhaap 10/12/2026 ModernTerrainMesh
 	{ "ModernTerrainTransitions",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernTerrainTransitions ) }, // GeneralsX @feature dhaap 10/12/2026 ModernTerrainTransitions
 	{ "ModernPropVariation",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernPropVariation ) }, // GeneralsX @feature dhaap 10/12/2026 ModernPropVariation
@@ -840,7 +849,10 @@ GlobalData::GlobalData()
 	m_modernProjectiles = FALSE; // GeneralsX  dhaap 17/12/2026 ModernProjectiles default off
 	m_modernSmoke = FALSE; // GeneralsX  dhaap 24/12/2026 ModernSmoke default off
 	m_modernFireballs = FALSE; // GeneralsX @feature dhaap 24/12/2026 ModernFireballs default off
+	m_modernEffekseer = FALSE; // GeneralsX @feature dhaap 27/12/2026 ModernEffekseer default off
 	m_modernNuke = FALSE; // GeneralsX @feature dhaap 25/12/2026 ModernNuke: nuclear detonations with a rolling mushroom cloud (W3DNukeFX)
+	m_modernCookOff = TRUE; // GeneralsX @feature dhaap 27/12/2026 ModernCookOff default on
+	m_modernMotionBlur = FALSE; // GeneralsX @feature dhaap 27/12/2026 ModernMotionBlur default off
 	m_modernHUD = FALSE; // GeneralsX @feature dhaap 25/12/2026 ModernHUD: nuclear detonations with a rolling mushroom cloud (W3DNukeFX)
 	m_modernMissileLaunch = FALSE; // GeneralsX @feature dhaap 24/12/2026 ModernMissileLaunch default off
 	m_modernCraters = FALSE; // GeneralsX @feature dhaap 11/12/2026 ModernCraters default off
@@ -849,6 +861,7 @@ GlobalData::GlobalData()
 	m_modernDestruction = FALSE; // GeneralsX @feature dhaap 11/12/2026 ModernDestruction default off
 	m_modernBuildingDamage = FALSE; // GeneralsX @feature dhaap 22/12/2026 ModernBuildingDamage default off
 	m_modernWallBreach = FALSE; // GeneralsX @feature dhaap 24/12/2026 ModernWallBreach: holes cut through walls (needs ModernBuildingDamage)
+	m_modernVoxelDestruction = FALSE; // GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: buildings break apart where they are hit (voxel grid; needs ModernBuildingDamage)
 	m_modernVehicleDust = FALSE; // GeneralsX @feature dhaap 11/12/2026 ModernVehicleDust default off
 	m_modernBlastWaves = FALSE; // GeneralsX @feature dhaap 11/12/2026 ModernBlastWaves default off
 	m_modernCloudGaps = FALSE; // GeneralsX @feature dhaap 11/12/2026 ModernCloudGaps default off
@@ -856,6 +869,8 @@ GlobalData::GlobalData()
 	m_modernGroundBlend = FALSE; // GeneralsX @feature dhaap 10/12/2026 ModernGroundBlend default off
 	m_modernTerrainRelief = FALSE; // GeneralsX @feature dhaap 10/12/2026 ModernTerrainRelief default off
 	m_modernWeathering = FALSE; // GeneralsX @feature dhaap 10/12/2026 ModernWeathering default off
+	m_modernMeshAO = FALSE; // GeneralsX @feature dhaap 27/12/2026 ModernMeshAO default off
+	m_modernMeshAOStrength = 1.0f;
 	m_modernTerrainMesh = FALSE; // GeneralsX @feature dhaap 10/12/2026 ModernTerrainMesh default off
 	m_modernTerrainTransitions = FALSE; // GeneralsX @feature dhaap 10/12/2026 ModernTerrainTransitions default off
 	m_modernPropVariation = FALSE; // GeneralsX @feature dhaap 10/12/2026 ModernPropVariation default off
@@ -1550,7 +1565,10 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 	TheWritableGlobalData->m_modernProjectiles = optionPref.getModernProjectiles(TheWritableGlobalData->m_modernProjectiles); // GeneralsX  dhaap 17/12/2026 ModernProjectiles
 	TheWritableGlobalData->m_modernSmoke = optionPref.getModernSmoke(TheWritableGlobalData->m_modernSmoke); // GeneralsX  dhaap 24/12/2026 ModernSmoke
 	TheWritableGlobalData->m_modernFireballs = optionPref.getModernFireballs(TheWritableGlobalData->m_modernFireballs); // GeneralsX @feature dhaap 24/12/2026 ModernFireballs
+	TheWritableGlobalData->m_modernEffekseer = optionPref.getModernEffekseer(TheWritableGlobalData->m_modernEffekseer); // GeneralsX @feature dhaap 27/12/2026 ModernEffekseer
 	TheWritableGlobalData->m_modernNuke = optionPref.getModernNuke(TheWritableGlobalData->m_modernNuke); // GeneralsX @feature dhaap 25/12/2026 ModernNuke: nuclear detonations with a rolling mushroom cloud (W3DNukeFX)
+	TheWritableGlobalData->m_modernCookOff = optionPref.getModernCookOff(TheWritableGlobalData->m_modernCookOff); // GeneralsX @feature dhaap 27/12/2026 ModernCookOff
+	TheWritableGlobalData->m_modernMotionBlur = optionPref.getModernMotionBlur(TheWritableGlobalData->m_modernMotionBlur); // GeneralsX @feature dhaap 27/12/2026 ModernMotionBlur
 	TheWritableGlobalData->m_modernHUD = optionPref.getModernHUD(TheWritableGlobalData->m_modernHUD); // GeneralsX @feature dhaap 25/12/2026 ModernHUD: nuclear detonations with a rolling mushroom cloud (W3DNukeFX)
 	TheWritableGlobalData->m_modernMissileLaunch = optionPref.getModernMissileLaunch(TheWritableGlobalData->m_modernMissileLaunch); // GeneralsX @feature dhaap 24/12/2026 ModernMissileLaunch
 	TheWritableGlobalData->m_modernCraters = optionPref.getModernCraters(TheWritableGlobalData->m_modernCraters); // GeneralsX @feature dhaap 11/12/2026 ModernCraters
@@ -1559,6 +1577,7 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 	TheWritableGlobalData->m_modernDestruction = optionPref.getModernDestruction(TheWritableGlobalData->m_modernDestruction); // GeneralsX @feature dhaap 11/12/2026 ModernDestruction
 	TheWritableGlobalData->m_modernBuildingDamage = optionPref.getModernBuildingDamage(TheWritableGlobalData->m_modernBuildingDamage); // GeneralsX @feature dhaap 22/12/2026 ModernBuildingDamage
 	TheWritableGlobalData->m_modernWallBreach = optionPref.getModernWallBreach(TheWritableGlobalData->m_modernWallBreach); // GeneralsX @feature dhaap 24/12/2026 ModernWallBreach: holes cut through walls (needs ModernBuildingDamage)
+	TheWritableGlobalData->m_modernVoxelDestruction = optionPref.getModernVoxelDestruction(TheWritableGlobalData->m_modernVoxelDestruction); // GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: buildings break apart where they are hit (voxel grid; needs ModernBuildingDamage)
 	TheWritableGlobalData->m_modernVehicleDust = optionPref.getModernVehicleDust(TheWritableGlobalData->m_modernVehicleDust); // GeneralsX @feature dhaap 11/12/2026 ModernVehicleDust
 	TheWritableGlobalData->m_modernBlastWaves = optionPref.getModernBlastWaves(TheWritableGlobalData->m_modernBlastWaves); // GeneralsX @feature dhaap 11/12/2026 ModernBlastWaves
 	TheWritableGlobalData->m_modernCloudGaps = optionPref.getModernCloudGaps(TheWritableGlobalData->m_modernCloudGaps); // GeneralsX @feature dhaap 11/12/2026 ModernCloudGaps
@@ -1566,6 +1585,7 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 	TheWritableGlobalData->m_modernGroundBlend = optionPref.getModernGroundBlend(TheWritableGlobalData->m_modernGroundBlend); // GeneralsX @feature dhaap 10/12/2026 ModernGroundBlend
 	TheWritableGlobalData->m_modernTerrainRelief = optionPref.getModernTerrainRelief(TheWritableGlobalData->m_modernTerrainRelief); // GeneralsX @feature dhaap 10/12/2026 ModernTerrainRelief
 	TheWritableGlobalData->m_modernWeathering = optionPref.getModernWeathering(TheWritableGlobalData->m_modernWeathering); // GeneralsX @feature dhaap 10/12/2026 ModernWeathering
+	TheWritableGlobalData->m_modernMeshAO = optionPref.getModernMeshAO(TheWritableGlobalData->m_modernMeshAO); // GeneralsX @feature dhaap 27/12/2026 ModernMeshAO
 	TheWritableGlobalData->m_modernTerrainMesh = optionPref.getModernTerrainMesh(TheWritableGlobalData->m_modernTerrainMesh); // GeneralsX @feature dhaap 10/12/2026 ModernTerrainMesh
 	TheWritableGlobalData->m_modernTerrainTransitions = optionPref.getModernTerrainTransitions(TheWritableGlobalData->m_modernTerrainTransitions); // GeneralsX @feature dhaap 10/12/2026 ModernTerrainTransitions
 	TheWritableGlobalData->m_modernPropVariation = optionPref.getModernPropVariation(TheWritableGlobalData->m_modernPropVariation); // GeneralsX @feature dhaap 10/12/2026 ModernPropVariation
@@ -1736,7 +1756,19 @@ AsciiString GlobalData::BuildUserDataPathFromIni()
 		HRESULT hr = pSHGetKnownFolderPath(FOLDERID_Documents, KF_FLAG_DEFAULT, nullptr, &pszPath);
 
 		if (SUCCEEDED(hr) && pszPath) {
-			myDocumentsDirectory.translate(pszPath);
+			// GeneralsX @bugfix dhaap 28/12/2026 translate() makes UTF-8, but every file call of the game on Windows is the
+			// ANSI one: with a non-ASCII character in the Documents path (an account name with an accent or an umlaut) no option, save,
+			// replay or crash dump could be read or written. Use the ANSI form, or the short 8.3 path when the code page
+			// cannot express the name; as the last resort a folder next to the game.
+			char ansiPath[_MAX_PATH + 1];
+			if (GXWinDiag::Wide_Path_To_Ansi(pszPath, ansiPath, sizeof(ansiPath))) {
+				myDocumentsDirectory = ansiPath;
+			}
+			else {
+				myDocumentsDirectory = ".\\UserData";
+				CreateDirectoryA(myDocumentsDirectory.str(), nullptr);
+				GXWinDiag::Note("Documents", "the path has no ANSI form; user data is kept in UserData next to the game");
+			}
 			CoTaskMemFree(pszPath);
 		}
 	}

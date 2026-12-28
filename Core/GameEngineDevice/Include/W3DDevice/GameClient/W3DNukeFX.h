@@ -30,4 +30,6 @@ public:
 	static void reset();
 	/// extra exposure of this frame in EV (the flash; 0 = none), for the tonemap / grade pass
 	static float flashEV();
+	/// GeneralsX @perf dhaap 27/12/2026 draws one particle of every role (see W3DProjectileFX::beginWarmPass)
+	static void warm();
 };

@@ -53,7 +53,10 @@ public:
 			Init();
 		return s_enabled > 0;
 	}
-	static void Add(GXFrameSection section, double ms) { s_sectionMs[section] += ms; }
+	static void Add(GXFrameSection section, double ms) { s_sectionMs[section] += ms; s_totalMs[section] += ms; }
+	// GeneralsX @perf dhaap 27/12/2026 running total since start (never reset), for the GX_DEV "stats" command
+	static double Total(GXFrameSection section) { return s_totalMs[section]; }
+	static const char *Name(GXFrameSection section);
 	// Call once per displayed frame (start of W3DDisplay::draw).
 	static void Frame();
 
@@ -61,6 +64,7 @@ private:
 	static void Init();
 	static int s_enabled;
 	static double s_sectionMs[GXFS_COUNT];
+	static double s_totalMs[GXFS_COUNT];
 };
 
 class GXFrameStatsScope

@@ -1541,6 +1541,18 @@ Bool OptionPreferences::getModernSmoke(Bool defaultVal) const
 	return parsePrefBool(find("ModernSmoke"), end(), defaultVal);
 }
 
+// GeneralsX @feature dhaap 27/12/2026 ModernCookOff option
+Bool OptionPreferences::getModernCookOff(Bool defaultVal) const
+{
+	return parsePrefBool(find("ModernCookOff"), end(), defaultVal);
+}
+
+// GeneralsX @feature dhaap 27/12/2026 ModernMotionBlur option
+Bool OptionPreferences::getModernMotionBlur(Bool defaultVal) const
+{
+	return parsePrefBool(find("ModernMotionBlur"), end(), defaultVal);
+}
+
 // GeneralsX @feature dhaap 25/12/2026 ModernNuke option
 Bool OptionPreferences::getModernNuke(Bool defaultVal) const
 {
@@ -1551,6 +1563,12 @@ Bool OptionPreferences::getModernNuke(Bool defaultVal) const
 Bool OptionPreferences::getModernHUD(Bool defaultVal) const
 {
 	return parsePrefBool(find("ModernHUD"), end(), defaultVal);
+}
+
+// GeneralsX @feature dhaap 27/12/2026 ModernEffekseer option
+Bool OptionPreferences::getModernEffekseer(Bool defaultVal) const
+{
+	return parsePrefBool(find("ModernEffekseer"), end(), defaultVal);
 }
 
 // GeneralsX @feature dhaap 24/12/2026 ModernFireballs option
@@ -1593,6 +1611,12 @@ Bool OptionPreferences::getModernLightCones(Bool defaultVal) const
 Bool OptionPreferences::getModernBuildingDamage(Bool defaultVal) const
 {
 	return parsePrefBool(find("ModernBuildingDamage"), end(), defaultVal);
+}
+
+// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: buildings break apart where they are hit (voxel grid; needs ModernBuildingDamage)
+Bool OptionPreferences::getModernVoxelDestruction(Bool defaultVal) const
+{
+	return parsePrefBool(find("ModernVoxelDestruction"), end(), defaultVal);
 }
 
 // GeneralsX @feature dhaap 24/12/2026 ModernWallBreach option
@@ -1641,6 +1665,12 @@ Bool OptionPreferences::getModernGroundBlend(Bool defaultVal) const
 Bool OptionPreferences::getModernTerrainRelief(Bool defaultVal) const
 {
 	return parsePrefBool(find("ModernTerrainRelief"), end(), defaultVal);
+}
+
+// GeneralsX @feature dhaap 27/12/2026 ModernMeshAO option
+Bool OptionPreferences::getModernMeshAO(Bool defaultVal) const
+{
+	return parsePrefBool(find("ModernMeshAO"), end(), defaultVal);
 }
 
 // GeneralsX @feature dhaap 10/12/2026 ModernWeathering option

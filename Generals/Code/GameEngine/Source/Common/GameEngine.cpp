@@ -28,6 +28,9 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#ifdef _WIN32
+#include "WWLib/GXWinDiag.h"
+#endif
 #include "Common/ActionManager.h"
 #include "Common/AudioAffect.h"
 #include "Common/BuildAssistant.h"
@@ -712,6 +715,12 @@ void GameEngine::init()
 	{
 		if (ec == ERROR_INVALID_D3D)
 		{
+#ifdef _WIN32
+			// GeneralsX @feature dhaap 28/12/2026 The original text asks for DirectX 8.1, which helps nobody here: say what
+			// to do (graphics driver) and leave a report with the DXVK log.
+			GXWinDiag::D3D_Failure("Direct3DCreate8 or CreateDevice failed; see the DXVK log below");
+			_exit(1);
+#endif
 			RELEASE_CRASHLOCALIZED("ERROR:D3DFailurePrompt", "ERROR:D3DFailureMessage");
 		}
 	}

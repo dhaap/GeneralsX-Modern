@@ -43,7 +43,12 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/MissileAIUpdate.h"
+#include "GameLogic/Module/AIUpdate.h"	// GeneralsX @feature dhaap 27/12/2026 ModernCookOff
+#include "GameLogic/Locomotor.h"
+#include "Common/GameUtility.h"
+#include "Common/Player.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "W3DDevice/GameClient/W3DNukeFX.h"
 #include "W3DDevice/GameClient/W3DFireLights.h"
 #include "W3DDevice/GameClient/W3DDustTrails.h"
 #include "GameLogic/TerrainLogic.h"
@@ -1924,6 +1929,487 @@ namespace
 		static const NameKeyType key = NAMEKEY("MissileAIUpdate");
 		return (MissileAIUpdate *)obj->findUpdateModule(key);
 	}
+
+	// ---- ammunition cook-off ----------------------------------------------------------------------------------------------------
+	// GeneralsX @feature dhaap 27/12/2026 ModernCookOff : a knocked-out tank may burn its ammunition off. After the
+	// normal death explosion a narrow jet of white-yellow flame vents straight up out of the turret ring for a few seconds,
+	// flickering and surging, with fast dark smoke above it; now and then a charge pops (a flash, sparks and burning bits on
+	// arcs, a blink of light on the ground); then it dies down into the ordinary burning wreck. Client only: the notice comes
+	// from GameClient::s_vehicleDiedHook, everything is decided with the client random stream and read from the logic, never
+	// written to it. Tracked combat vehicles that carry ammunition or flame fuel; about six in ten cook off.
+	struct CookOff
+	{
+		ObjectID tank = INVALID_ID;		///< the dying vehicle (still there while its slow death runs)
+		ObjectID hull = INVALID_ID;		///< the wreck it left, followed while it burns
+		Bool blown = false;				///< the vehicle is gone (final explosion)
+		Coord3D pos = { 0.0f, 0.0f, 0.0f };	///< turret ring, world
+		Real lift = 0.0f;				///< turret ring above the object's origin
+		Real scale = 1.0f;				///< 1 = a main battle tank
+		Real power = 1.0f;				///< this one's strength
+		Real wait = 0.0f;				///< seconds from the final explosion to the jet / waited for it so far
+		Real t = 0.0f;					///< seconds the jet has burned
+		Real dur = 4.0f, tail = 2.5f;	///< seconds of jet, then of the small flame it dies down into
+		Real leanX = 0.0f, leanY = 0.0f, seed = 0.0f;
+		Real popAt[5] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+		Bool popLull[5] = { false, false, false, false, false };	///< the jet falters just before this one
+		Int pops = 0, nextPop = 0;
+		Real surge = 0.0f;				///< extra strength after a pop, decaying
+		Real flameCarry = 0.0f, coreCarry = 0.0f, smokeCarry = 0.0f, sparkCarry = 0.0f;
+	};
+	std::vector<CookOff> s_cookOffs;
+	ParticleSystemID s_cJetSys = INVALID_PARTICLE_SYSTEM_ID, s_cCoreSys = INVALID_PARTICLE_SYSTEM_ID, s_cSmokeSys = INVALID_PARTICLE_SYSTEM_ID;
+	ParticleSystemID s_cSparkSys = INVALID_PARTICLE_SYSTEM_ID;
+	const size_t MAX_COOKOFFS = 12;
+	const Int s_cookLog = getenv("GX_COOKOFF_LOG") ? atoi(getenv("GX_COOKOFF_LOG")) : 0;	///< dev
+
+	/// tracked, armed with a gun / missiles / a flame thrower: the vehicles that carry ammunition (or fuel) under armour
+	Bool isCookOffVehicle(const Object *obj)
+	{
+		if (!obj->isKindOf(KINDOF_VEHICLE) || !obj->isKindOf(KINDOF_CAN_ATTACK) || obj->isKindOf(KINDOF_AIRCRAFT) || obj->isKindOf(KINDOF_DRONE)
+			|| obj->isKindOf(KINDOF_DOZER) || obj->isKindOf(KINDOF_TRANSPORT) || obj->isKindOf(KINDOF_HARVESTER) || obj->isKindOf(KINDOF_BOAT)
+			|| obj->isKindOf(KINDOF_PROJECTILE) || obj->isKindOf(KINDOF_HULK))
+			return FALSE;
+		const AIUpdateInterface *ai = obj->getAIUpdateInterface();
+		const Locomotor *loco = ai != nullptr ? ai->getCurLocomotor() : nullptr;
+		if (loco == nullptr || loco->getAppearance() != LOCO_TREADS)
+			return FALSE;
+		for (Int slot = 0; slot < WEAPONSLOT_COUNT; ++slot)
+		{
+			const Weapon *w = obj->getWeaponInWeaponSlot((WeaponSlotType)slot);
+			if (w == nullptr)
+				continue;
+			switch (w->getDamageType())
+			{
+				case DAMAGE_ARMOR_PIERCING: case DAMAGE_EXPLOSION: case DAMAGE_GATTLING: case DAMAGE_SMALL_ARMS: case DAMAGE_COMANCHE_VULCAN:
+				case DAMAGE_FLAME: case DAMAGE_INFANTRY_MISSILE: case DAMAGE_JET_MISSILES: case DAMAGE_STEALTHJET_MISSILES:
+					return TRUE;	// shells, rounds, missiles, flame fuel (a laser, microwave or jammer vehicle has nothing to burn off)
+				default:
+					break;
+			}
+		}
+		return FALSE;
+	}
+
+	void onVehicleDied(const Object *obj, Bool crushed)
+	{
+		if (obj == nullptr || crushed || TheGlobalData == nullptr || !TheGlobalData->isModernCookOff() || s_cookOffs.size() >= MAX_COOKOFFS)
+			return;
+		if (!isCookOffVehicle(obj))
+			return;
+		const Coord3D *p = obj->getPosition();
+		const Real cx = p->x - s_camPos.X, cy = p->y - s_camPos.Y, cz = p->z - s_camPos.Z;
+		if (cx * cx + cy * cy + cz * cz > 2500.0f * 2500.0f)
+			return;
+		if (obj->getShroudedStatus(rts::getObservedOrLocalPlayer()->getPlayerIndex()) > OBJECTSHROUD_PARTIAL_CLEAR)
+			return;	// not seen: no effect, like the death FX itself
+		static const Real s_chance = getenv("GX_COOKOFF_CHANCE") ? (Real)atof(getenv("GX_COOKOFF_CHANCE")) : 0.6f;	// dev
+		if (GameClientRandomValueReal(0.0f, 1.0f) >= s_chance)
+			return;
+		CookOff c;
+		c.tank = obj->getID();
+		const GeometryInfo &geo = obj->getGeometryInfo();
+		c.scale = std::min(1.45f, std::max(0.8f, geo.getMajorRadius() / 13.0f));
+		c.lift = 0.5f * geo.getMaxHeightAbovePosition();
+		c.pos = *p;
+		c.pos.z += c.lift;
+		c.power = GameClientRandomValueReal(0.7f, 1.25f);
+		c.wait = GameClientRandomValueReal(0.25f, 0.9f);
+		c.dur = GameClientRandomValueReal(3.0f, 6.0f);
+		c.tail = GameClientRandomValueReal(2.0f, 3.5f);
+		const Real a = GameClientRandomValueReal(0.0f, 6.2832f), lean = GameClientRandomValueReal(0.0f, 0.14f);
+		c.leanX = cosf(a) * lean; c.leanY = sinf(a) * lean;
+		c.seed = GameClientRandomValueReal(0.0f, 100.0f);
+		c.pops = GameClientRandomValue(2, 5);
+		for (Int i = 0; i < c.pops; ++i)
+			c.popAt[i] = GameClientRandomValueReal(0.35f, c.dur * 0.92f);
+		std::sort(c.popAt, c.popAt + c.pops);
+		for (Int i = 0; i < c.pops; ++i)
+			c.popLull[i] = GameClientRandomValueReal(0.0f, 1.0f) < 0.5f;
+		s_cookOffs.push_back(c);
+		if (s_cookLog)
+			fprintf(stderr, "GX_COOKOFF %s scale %.2f power %.2f dur %.1f pops %d\n", obj->getTemplate()->getName().str(), c.scale, c.power, c.dur, c.pops);
+	}
+
+	ParticleSystem *cookSystem(ParticleSystemID &id, Int which)
+	{
+		if (ParticleSystem *sys = findSys(id))
+			return sys;
+		const ParticleSystemTemplate *tmpl = which == 2 ? s_smokeTemplate : s_flameTemplate;
+		if (tmpl == nullptr)
+			return nullptr;
+		ParticleSystem *sys = TheParticleSystemManager->createParticleSystem(tmpl, FALSE);
+		if (sys == nullptr)
+			return nullptr;
+		GraphicsMaster::markModernOnly((UnsignedInt)sys->getSystemID());	// hidden while the classic view is on
+		baseSetup(sys);
+		sys->m_particleType = ParticleSystemInfo::PARTICLE;
+		sys->setShortSoftFade(TRUE);
+		sys->m_emissionVolumeType = ParticleSystemInfo::POINT;
+		sys->m_emissionVelocityType = ParticleSystemInfo::ORTHO;
+		if (which == 0)
+		{
+			// the jet: burning propellant gas driven up out of the hatch. Heat + density sprites: the first, hottest part of the
+			// fireball book, cooling as it climbs (velocity, life, size and heat per puff)
+			fireBook(sys);
+			if (useBooks())
+				sys->setFlipbook(3, 4, 0.07f, 0.45f);
+			sys->m_shaderType = ParticleSystemInfo::ADDITIVE;
+			sys->m_velDamping.setRange(0.9f, 0.93f);
+			sys->m_sizeRateDamping.setRange(0.9f, 0.92f);
+			sys->m_angularRateZ.setRange(-0.05f, 0.05f);
+			sys->setBlastReactive(FALSE);
+		}
+		else if (which == 1)
+		{
+			// its white-hot root and the flash of a pop: light, not gas
+			fireBook(sys);
+			sys->setFlipbook(3, 4, 0.0f, 0.25f);
+			sys->setGlowOnly(TRUE);
+			sys->m_shaderType = ParticleSystemInfo::ADDITIVE;
+			sys->m_velDamping.setRange(0.86f, 0.9f);
+			sys->m_sizeRateDamping.setRange(0.8f, 0.85f);
+			sys->setBlastReactive(FALSE);
+		}
+		else if (which == 2)
+		{
+			// the smoke off the top of the jet: black, fast at first, slowing, spreading and greying
+			smokeBook(sys, 0.04f, 0.9f);
+			sys->m_shaderType = ParticleSystemInfo::ALPHA;
+			sys->m_velDamping.setRange(0.95f, 0.965f);
+			sys->m_sizeRateDamping.setRange(0.975f, 0.985f);
+			sys->m_angularRateZ.setRange(-0.012f, 0.012f);
+		}
+		else
+		{
+			// sparks and burning bits of propellant thrown out by a pop, on arcs
+			sparkBook(sys);
+			sys->m_sizeRate.setRange(-0.02f, -0.01f);
+			sys->m_velDamping.setRange(0.975f, 0.985f);
+			sys->m_gravity = -0.12f;
+			sys->m_colorKey[0].color.red = 1.0f; sys->m_colorKey[0].color.green = 0.86f; sys->m_colorKey[0].color.blue = 0.55f;
+			sys->m_colorKey[1].color.red = 1.0f; sys->m_colorKey[1].color.green = 0.5f; sys->m_colorKey[1].color.blue = 0.16f;
+			sys->m_colorKey[2].color.red = 0.0f; sys->m_colorKey[2].color.green = 0.0f; sys->m_colorKey[2].color.blue = 0.0f;	// cools to nothing
+			sys->setBlastReactive(FALSE);
+		}
+		id = sys->getSystemID();
+		return sys;
+	}
+
+	/// The manager draws its systems in list order. The death explosion's own smoke systems are made after ours exist, and would
+	/// draw over the jet that burns up through them: put ours behind them in the list when a jet lights.
+	void cookDrawLast(ParticleSystemID id)
+	{
+		ParticleSystem *sys = findSys(id);
+		if (sys == nullptr)
+			return;
+		ParticleSystemManager::ParticleSystemList &all = TheParticleSystemManager->getAllParticleSystems();
+		ParticleSystemManager::ParticleSystemListIt it = std::find(all.begin(), all.end(), sys);
+		if (it != all.end())
+			all.splice(all.end(), all, it);
+	}
+
+	/// Sprites are drawn back to front, one by one, so the death explosion's smoke that hangs between the camera and the hull would
+	/// swallow the jet that burns up through it. The flame is the brightest thing there: it is placed a little toward the camera
+	/// (along the line of sight, so it stays where it is on the screen) and draws in front of the smoke around the hull.
+	Coord3D cookTowardCamera(const Coord3D &p, Real by)
+	{
+		Vector3 d(s_camPos.X - p.x, s_camPos.Y - p.y, s_camPos.Z - p.z);
+		const Real len = d.Length();
+		if (len < 4.0f * by)
+			return p;
+		const Coord3D q = { p.x + d.X * by / len, p.y + d.Y * by / len, p.z + d.Z * by / len };
+		return q;
+	}
+
+	/// a charge goes: a flash, a lick of fire, sparks and burning bits on arcs, a puff of smoke, a blink of light
+	void cookPop(const CookOff &c, Real strength)
+	{
+		const Real s = c.scale;
+		const Coord3D real = { c.pos.x, c.pos.y, c.pos.z + 1.5f * s };
+		const Coord3D at = cookTowardCamera(real, 16.0f * s);
+		if (ParticleSystem *fl = cookSystem(s_cCoreSys, 1))
+		{
+			fl->m_lifetime.setRange(3.0f, 5.0f);
+			fl->m_startSize.setRange(7.0f * s * strength, 9.0f * s * strength);
+			fl->m_sizeRate.setRange(0.8f, 1.2f);
+			fl->m_colorKey[0].color.red = 1.0f; fl->m_colorKey[0].color.green = 0.97f; fl->m_colorKey[0].color.blue = 0.8f; fl->m_colorKey[0].frame = 0;
+			fl->m_colorKey[1].color.red = 0.0f; fl->m_colorKey[1].color.green = 0.0f; fl->m_colorKey[1].color.blue = 0.0f; fl->m_colorKey[1].frame = 5;
+			setOrtho(fl, 0.0f, 0.0f, 0.3f, 0.0f);
+			fl->emitModern(at, at, 1);
+		}
+		if (ParticleSystem *jet = cookSystem(s_cJetSys, 0))
+		{
+			const Int n = GameClientRandomValue(2, 3);
+			for (Int i = 0; i < n; ++i)
+			{
+				const Real a = GameClientRandomValueReal(0.0f, 6.2832f), out = GameClientRandomValueReal(0.3f, 0.9f) * s * strength;
+				const Real l = GameClientRandomValueReal(8.0f, 13.0f);
+				jet->m_lifetime.setRange(l, l);
+				jet->m_startSize.setRange(4.0f * s * strength, 6.0f * s * strength);
+				jet->m_sizeRate.setRange(0.7f * s, 1.0f * s);
+				jet->m_colorKey[0].color.red = 1.0f; jet->m_colorKey[0].color.green = 1.0f; jet->m_colorKey[0].color.blue = 0.75f; jet->m_colorKey[0].frame = 0;
+				jet->m_colorKey[1].color.red = 1.0f; jet->m_colorKey[1].color.green = 0.85f; jet->m_colorKey[1].color.blue = 0.45f; jet->m_colorKey[1].frame = (UnsignedInt)(0.4f * l);
+				jet->m_colorKey[2].color.red = 0.5f; jet->m_colorKey[2].color.green = 0.3f; jet->m_colorKey[2].color.blue = 0.12f; jet->m_colorKey[2].frame = (UnsignedInt)l;
+				setOrtho(jet, cosf(a) * out, sinf(a) * out, GameClientRandomValueReal(0.5f, 1.2f) * s, 0.05f);
+				jet->emitModern(at, at, 1);
+			}
+		}
+		if (ParticleSystem *sp = cookSystem(s_cSparkSys, 3))
+		{
+			const Int n = (Int)(GameClientRandomValueReal(10.0f, 18.0f) * strength);
+			for (Int i = 0; i < n; ++i)
+			{
+				const Bool tracer = i < 3;	// a few rounds go off like tracers: fast, steep, far
+				const Real a = GameClientRandomValueReal(0.0f, 6.2832f);
+				const Real tilt = tracer ? GameClientRandomValueReal(0.05f, 0.75f) : GameClientRandomValueReal(0.2f, 1.25f);
+				const Real v = (tracer ? GameClientRandomValueReal(4.5f, 7.0f) : GameClientRandomValueReal(1.6f, 4.2f)) * sqrtf(s);
+				const Real l = tracer ? GameClientRandomValueReal(28.0f, 50.0f) : GameClientRandomValueReal(14.0f, 38.0f);
+				const Real big = GameClientRandomValueReal(0.0f, 1.0f);
+				const Real z = tracer ? 7.0f + 3.0f * big : 4.0f + 4.5f * big * big;	// sprite size; the splinter in it is a tenth as thick
+				sp->m_lifetime.setRange(l, l);
+				sp->m_startSize.setRange(z, z);
+				sp->m_colorKey[1].frame = (UnsignedInt)(0.6f * l);
+				sp->m_colorKey[2].frame = (UnsignedInt)l;
+				sp->m_alphaKey[0].var.setRange(1.0f, 1.0f); sp->m_alphaKey[0].frame = 0;
+				sp->m_alphaKey[1].var.setRange(0.8f, 0.9f); sp->m_alphaKey[1].frame = (UnsignedInt)(0.7f * l);
+				sp->m_alphaKey[2].var.setRange(0.0f, 0.0f); sp->m_alphaKey[2].frame = (UnsignedInt)l;
+				setOrtho(sp, cosf(a) * sinf(tilt) * v, sinf(a) * sinf(tilt) * v, cosf(tilt) * v, 0.0f);
+				sp->emitModern(at, at, 1);
+			}
+		}
+		W3DFireLights::addMuzzleFlash(Vector3(real.x, real.y, real.z + 5.0f * s), (0.8f + 0.4f * strength) * s);
+	}
+
+	void updateCookOffs(Real dt, Real windX, Real windY)
+	{
+		if (TheGlobalData == nullptr || !TheGlobalData->isModernCookOff())
+		{
+			if (!s_cookOffs.empty() || s_cJetSys != INVALID_PARTICLE_SYSTEM_ID)
+			{
+				// switched off: what burns goes out now
+				s_cookOffs.clear();
+				destroySystem(s_cJetSys, true);
+				destroySystem(s_cCoreSys, true);
+				destroySystem(s_cSmokeSys, true);
+				destroySystem(s_cSparkSys, true);
+			}
+			return;
+		}
+		const Real frames = dt * 30.0f;	// particle speeds and lives are per logic frame
+		if (!s_cookOffs.empty())
+		{
+			cookSystem(s_cSmokeSys, 2);	// drawn in this order: the flame over its smoke
+			cookSystem(s_cJetSys, 0);
+		}
+		for (size_t i = 0; i < s_cookOffs.size();)
+		{
+			CookOff &c = s_cookOffs[i];
+			Bool done = false;
+			if (!c.blown)
+			{
+				// its slow death is still running: wait for the final explosion (a vehicle that never blows up is forgotten)
+				if (const Object *tank = TheGameLogic->findObjectByID(c.tank))
+				{
+					c.pos = *tank->getPosition();
+					c.pos.z += c.lift;
+					c.t += dt;
+					done = c.t > 8.0f;
+				}
+				else
+				{
+					c.blown = true;
+					c.t = -c.wait;
+					// the wreck it left, if any: the nearest hulk on the spot
+					Real best = 20.0f * 20.0f;
+					for (const Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject())
+					{
+						if (!o->isKindOf(KINDOF_HULK))
+							continue;
+						const Coord3D *q = o->getPosition();
+						const Real d2 = (q->x - c.pos.x) * (q->x - c.pos.x) + (q->y - c.pos.y) * (q->y - c.pos.y);
+						if (d2 < best)
+						{
+							best = d2;
+							c.hull = o->getID();
+						}
+					}
+					if (s_cookLog)
+						fprintf(stderr, "GX_COOKOFF blown, wreck %s, jet in %.2f s (logic frame %u)\n", c.hull != INVALID_ID ? "found" : "none", c.wait, TheGameLogic->getFrame());
+				}
+			}
+			else
+			{
+				if (c.hull != INVALID_ID)
+				{
+					const Object *hull = TheGameLogic->findObjectByID(c.hull);
+					const Drawable *draw = hull != nullptr ? hull->getDrawable() : nullptr;
+					if (hull == nullptr)
+						done = true;	// the wreck is gone
+					else
+					{
+						const Coord3D *q = draw != nullptr ? draw->getPosition() : hull->getPosition();
+						c.pos.x = q->x; c.pos.y = q->y; c.pos.z = q->z + c.lift;
+					}
+				}
+				const Bool lit = c.t < 0.0f && c.t + dt >= 0.0f;
+				c.t += dt;
+				if (c.t > c.dur + c.tail)
+					done = true;
+				if (lit)
+				{
+					cookSystem(s_cCoreSys, 1);
+					cookSystem(s_cSparkSys, 3);
+					cookDrawLast(s_cJetSys);
+					cookDrawLast(s_cCoreSys);
+					cookDrawLast(s_cSparkSys);
+				}
+			}
+			if (done)
+			{
+				c = s_cookOffs.back();
+				s_cookOffs.pop_back();
+				continue;
+			}
+			++i;
+			if (!c.blown || c.t < 0.0f || dt <= 0.0f)
+				continue;
+
+			// ---- strength: quick to full, flickering, surging after a pop, faltering before some, sagging, then the small flame ----
+			const Real t = c.t, s = c.scale;
+			Real e;
+			if (t < c.dur)
+			{
+				const Real up = std::min(1.0f, t / 0.25f);
+				const Real sag = t < 0.6f * c.dur ? 1.0f : 1.0f - 0.6f * (t - 0.6f * c.dur) / (0.4f * c.dur);
+				e = up * up * (3.0f - 2.0f * up) * sag;
+			}
+			else
+			{
+				const Real k = 1.0f - (t - c.dur) / c.tail;
+				e = 0.4f * k * sqrtf(k);
+			}
+			const Real flick = 0.74f + 0.16f * sinf(t * 27.0f + c.seed) * sinf(t * 11.3f + 1.7f * c.seed) + 0.1f * sinf(t * 61.0f + 3.1f * c.seed);
+			while (c.nextPop < c.pops && t >= c.popAt[c.nextPop])
+			{
+				const Real strength = GameClientRandomValueReal(0.7f, 1.3f);
+				cookPop(c, strength);
+				c.surge = std::max(c.surge, 0.35f + 0.4f * strength);
+				++c.nextPop;
+			}
+			c.surge *= expf(-3.0f * dt);
+			e *= c.power * flick * (1.0f + c.surge);
+			if (c.nextPop < c.pops && c.popLull[c.nextPop] && c.popAt[c.nextPop] - t < 0.22f)
+				e *= 0.35f;	// chokes for a moment, then the charge goes
+			if (e < 0.02f)
+				continue;
+			const Bool jetting = t < c.dur;
+			const Real wob = 0.05f * sinf(t * 7.3f + c.seed) , wob2 = 0.05f * sinf(t * 5.9f + 2.3f * c.seed);
+			const Real dx = c.leanX + wob, dy = c.leanY + wob2;
+			const Coord3D base = cookTowardCamera(c.pos, 16.0f * s);
+
+			// ---- the jet ----
+			if (ParticleSystem *jet = cookSystem(s_cJetSys, 0))
+			{
+				c.flameCarry += frames * (jetting ? 4.5f : 1.6f) * (0.5f + 0.5f * std::min(1.0f, e));
+				const Real v0 = (jetting ? 3.0f + 3.0f * e : 0.5f + 1.2f * e) * s;	// units / frame at the hatch
+				while (c.flameCarry >= 1.0f)
+				{
+					c.flameCarry -= 1.0f;
+					const Real l = (jetting ? GameClientRandomValueReal(8.0f, 12.0f) : GameClientRandomValueReal(9.0f, 15.0f));
+					const Real hot = jetting ? GameClientRandomValueReal(0.9f, 1.0f) : GameClientRandomValueReal(0.7f, 0.86f);
+					jet->m_lifetime.setRange(l, l);
+					// green / red = temperature, red = brightness (and, fading, the gas thinning out)
+					jet->m_colorKey[0].color.red = 1.0f; jet->m_colorKey[0].color.green = hot; jet->m_colorKey[0].color.blue = 0.75f * hot; jet->m_colorKey[0].frame = 0;
+					jet->m_colorKey[1].color.red = 1.0f; jet->m_colorKey[1].color.green = 0.88f * hot; jet->m_colorKey[1].color.blue = 0.5f * hot; jet->m_colorKey[1].frame = (UnsignedInt)(0.55f * l);
+					jet->m_colorKey[2].color.red = 0.22f; jet->m_colorKey[2].color.green = 0.14f * hot; jet->m_colorKey[2].color.blue = 0.06f * hot; jet->m_colorKey[2].frame = (UnsignedInt)l;
+					const Real z = (jetting ? 2.9f : 3.0f) * s * (0.8f + 0.4f * e);
+					jet->m_startSize.setRange(z, 1.25f * z);
+					jet->m_sizeRate.setRange(0.32f * s, 0.52f * s);	// narrow at the hatch, opening as it slows
+					const Real v = v0 * GameClientRandomValueReal(0.85f, 1.15f);
+					const Real side = jetting ? 0.05f * v : 0.12f * s;
+					setOrtho(jet, dx * v, dy * v, v, side);
+					const Real f = GameClientRandomValueReal(0.0f, 1.0f);	// along this frame's travel: a column, not beads
+					const Coord3D p = { base.x + dx * v * f, base.y + dy * v * f, base.z + v * f };
+					jet->emitModern(p, p, 1);
+				}
+			}
+			if (ParticleSystem *core = jetting ? cookSystem(s_cCoreSys, 1) : nullptr)
+			{
+				c.coreCarry += frames * 2.0f;
+				while (c.coreCarry >= 1.0f)
+				{
+					c.coreCarry -= 1.0f;
+					core->m_lifetime.setRange(4.0f, 7.0f);
+					core->m_startSize.setRange(3.0f * s * (0.5f + 0.5f * e), 4.0f * s * (0.5f + 0.5f * e));
+					core->m_sizeRate.setRange(0.15f, 0.3f);
+					const Real b = std::min(1.0f, 0.5f + 0.5f * e);
+					core->m_colorKey[0].color.red = b; core->m_colorKey[0].color.green = 0.92f * b; core->m_colorKey[0].color.blue = 0.66f * b; core->m_colorKey[0].frame = 0;
+					core->m_colorKey[1].color.red = 0.0f; core->m_colorKey[1].color.green = 0.0f; core->m_colorKey[1].color.blue = 0.0f; core->m_colorKey[1].frame = 7;
+					const Real v = (2.6f + 2.6f * e) * s;
+					setOrtho(core, dx * v, dy * v, v, 0.03f * v);
+					const Real f = GameClientRandomValueReal(0.0f, 1.0f);
+					const Coord3D p = { base.x + dx * v * f, base.y + dy * v * f, base.z + v * f };
+					core->emitModern(p, p, 1);
+				}
+			}
+
+			// burning grains of propellant carried up with the gas and showered around
+			if (ParticleSystem *sp = jetting ? cookSystem(s_cSparkSys, 3) : nullptr)
+			{
+				c.sparkCarry += frames * 0.7f * std::min(1.3f, e);
+				while (c.sparkCarry >= 1.0f)
+				{
+					c.sparkCarry -= 1.0f;
+					const Real a = GameClientRandomValueReal(0.0f, 6.2832f), tilt = GameClientRandomValueReal(0.0f, 0.4f);
+					const Real v = GameClientRandomValueReal(2.6f, 5.2f) * (0.6f + 0.4f * e) * sqrtf(s);
+					const Real l = GameClientRandomValueReal(14.0f, 34.0f);
+					const Real z = 3.5f + 3.0f * GameClientRandomValueReal(0.0f, 1.0f);
+					sp->m_lifetime.setRange(l, l);
+					sp->m_startSize.setRange(z, z);
+					sp->m_colorKey[1].frame = (UnsignedInt)(0.6f * l);
+					sp->m_colorKey[2].frame = (UnsignedInt)l;
+					sp->m_alphaKey[0].var.setRange(1.0f, 1.0f); sp->m_alphaKey[0].frame = 0;
+					sp->m_alphaKey[1].var.setRange(0.8f, 0.9f); sp->m_alphaKey[1].frame = (UnsignedInt)(0.7f * l);
+					sp->m_alphaKey[2].var.setRange(0.0f, 0.0f); sp->m_alphaKey[2].frame = (UnsignedInt)l;
+					setOrtho(sp, dx * v + cosf(a) * sinf(tilt) * v, dy * v + sinf(a) * sinf(tilt) * v, cosf(tilt) * v, 0.0f);
+					const Coord3D p = { base.x, base.y, base.z + 2.0f * s };
+					sp->emitModern(p, p, 1);
+				}
+			}
+
+			// ---- its smoke ----
+			if (ParticleSystem *sm = cookSystem(s_cSmokeSys, 2))
+			{
+				c.smokeCarry += frames * (jetting ? 0.6f * (0.5f + 0.5f * std::min(1.2f, e)) : 0.22f);
+				while (c.smokeCarry >= 1.0f)
+				{
+					c.smokeCarry -= 1.0f;
+					const Real l = GameClientRandomValueReal(75.0f, 120.0f);
+					sm->m_lifetime.setRange(l, l);
+					const Real dark = GameClientRandomValueReal(0.1f, 0.2f);
+					sm->m_colorKey[0].color.red = 0.36f; sm->m_colorKey[0].color.green = 0.21f; sm->m_colorKey[0].color.blue = 0.12f; sm->m_colorKey[0].frame = 0;	// lit by the jet under it
+					sm->m_colorKey[1].color.red = dark; sm->m_colorKey[1].color.green = 0.95f * dark; sm->m_colorKey[1].color.blue = 0.9f * dark; sm->m_colorKey[1].frame = 8;
+					sm->m_colorKey[2].color.red = dark + 0.06f; sm->m_colorKey[2].color.green = dark + 0.055f; sm->m_colorKey[2].color.blue = dark + 0.05f; sm->m_colorKey[2].frame = (UnsignedInt)(0.5f * l);
+					sm->m_colorKey[3].color.red = 0.42f; sm->m_colorKey[3].color.green = 0.41f; sm->m_colorKey[3].color.blue = 0.4f; sm->m_colorKey[3].frame = (UnsignedInt)l;
+					sm->m_alphaKey[0].var.setRange(0.0f, 0.0f); sm->m_alphaKey[0].frame = 0;
+					sm->m_alphaKey[1].var.setRange(0.65f, 0.85f); sm->m_alphaKey[1].frame = 4;
+					sm->m_alphaKey[2].var.setRange(0.4f, 0.55f); sm->m_alphaKey[2].frame = (UnsignedInt)(0.45f * l);
+					sm->m_alphaKey[3].var.setRange(0.0f, 0.0f); sm->m_alphaKey[3].frame = (UnsignedInt)l;
+					sm->m_startSize.setRange(3.0f * s, 4.5f * s);
+					sm->m_sizeRate.setRange(0.3f * s, 0.5f * s);
+					sm->m_driftVelocity.x = windX * 0.6f; sm->m_driftVelocity.y = windY * 0.6f; sm->m_driftVelocity.z = 0.14f;
+					const Real v = (jetting ? 1.0f + 1.3f * e : 0.45f + 0.5f * e) * s * GameClientRandomValueReal(0.8f, 1.2f);
+					setOrtho(sm, dx * v, dy * v, v, 0.12f * s);
+					const Real h = (jetting ? 17.0f + 13.0f * e : 4.0f + 5.0f * e) * s * GameClientRandomValueReal(0.8f, 1.15f);	// the top of the flame goes over into it
+					const Coord3D p = { base.x + dx * h, base.y + dy * h, base.z + h };
+					sm->emitModern(p, p, 1);
+				}
+			}
+
+			// ---- its light on the hull and the ground ----
+			W3DFireLights::addMotorLight(Vector3(c.pos.x, c.pos.y, c.pos.z + 7.0f * s), std::min(1.5f, (jetting ? 1.5f : 1.0f) * e * s), false, 2.4f, 0.35f);
+		}
+	}
 }
 
 // GeneralsX @bugfix dhaap 25/12/2026 heroic red: stock gives some weapons a red fire effect at the heroic level; no other weapon turns red
@@ -1980,6 +2466,7 @@ void W3DProjectileFX::beginWarmPass(RTS3DScene *scene)
 		GameClient::s_fireballHook(&at, 1.35f);
 	if (GameClient::s_shellBurstHook != nullptr)
 		GameClient::s_shellBurstHook(&at, 0.0f);
+	W3DNukeFX::warm();	// GeneralsX @perf dhaap 27/12/2026 nuclear and fuel-air sprites (glow-only flash, ground-hugging shadow)
 	if (TheTerrainRenderObject != nullptr)
 	{
 		TheTerrainRenderObject->keepScorches(FALSE);
@@ -2028,6 +2515,8 @@ void W3DProjectileFX::reset()
 	s_heavyFireSys = s_heavySmokeSys = INVALID_PARTICLE_SYSTEM_ID;
 	s_xFlashSys = s_xFireSys = s_xSmokeSys = s_xFragSys = s_xTrailSys = s_xEmberSys = INVALID_PARTICLE_SYSTEM_ID;	// GeneralsX @feature dhaap 24/12/2026 ModernFireballs
 	s_shells.clear();
+	s_cookOffs.clear();	// GeneralsX @feature dhaap 27/12/2026 ModernCookOff
+	s_cJetSys = s_cCoreSys = s_cSmokeSys = s_cSparkSys = INVALID_PARTICLE_SYSTEM_ID;
 	s_templatesLooked = false;
 	s_flameTemplate = s_smokeTemplate = nullptr;
 }
@@ -2049,6 +2538,8 @@ void W3DProjectileFX::update(CameraClass *camera)
 			GameClient::s_shellBurstHook = nullptr;
 			GameClient::s_heavyBurstHook = nullptr;
 			GameClient::s_fireballHook = nullptr;
+			GameClient::s_vehicleDiedHook = nullptr;	// GeneralsX @feature dhaap 27/12/2026 ModernCookOff
+			s_cookOffs.clear();
 			s_hooksOn = false;
 			releaseShells(true);
 			if (TheParticleSystemManager != nullptr)
@@ -2056,6 +2547,10 @@ void W3DProjectileFX::update(CameraClass *camera)
 				destroySystem(s_sparkSys, true);
 				destroySystem(s_puffSys, true);
 				destroySystem(s_dustSys, true);
+				destroySystem(s_cJetSys, true);	// GeneralsX @feature dhaap 27/12/2026 ModernCookOff
+				destroySystem(s_cCoreSys, true);
+				destroySystem(s_cSmokeSys, true);
+				destroySystem(s_cSparkSys, true);
 			}
 		}
 		return;
@@ -2067,6 +2562,7 @@ void W3DProjectileFX::update(CameraClass *camera)
 		GameClient::s_shellBurstHook = &shellBurst;
 		GameClient::s_heavyBurstHook = &heavyBurst;
 		GameClient::s_fireballHook = &fireball;
+		GameClient::s_vehicleDiedHook = &onVehicleDied;	// GeneralsX @feature dhaap 27/12/2026 ModernCookOff
 		s_hooksOn = true;
 		for (Drawable *d = TheGameClient->firstDrawable(); d != nullptr; d = d->getNextDrawable())
 			s_litBefore.insert((UnsignedInt)d->getID());	// back from the classic view: what flies now has left its launcher
@@ -2472,6 +2968,7 @@ void W3DProjectileFX::update(CameraClass *camera)
 	}
 
 	releaseShells(false);
+	updateCookOffs(dt, windX, windY);	// GeneralsX @feature dhaap 27/12/2026 ModernCookOff
 
 	// ---- let go of missiles that are gone, burned out or no longer decorated ----
 	for (size_t i = 0; i < s_tracks.size();)

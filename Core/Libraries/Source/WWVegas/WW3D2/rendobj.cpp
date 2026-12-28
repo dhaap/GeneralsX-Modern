@@ -111,6 +111,8 @@ static inline bool Check_Is_Transform_Identity(const Matrix3D& m)
 }
 
 
+bool (*RenderObjClass::VoxelCarvedHook)(const float *params, const Vector3 &world) = nullptr;	// GeneralsX @bugfix dhaap 28/12/2026 ModernVoxelDestruction
+
 RenderObjClass::RenderObjClass() :
 	Bits(DEFAULT_BITS),
 	Transform(1),

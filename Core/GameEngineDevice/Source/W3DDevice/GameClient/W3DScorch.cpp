@@ -245,14 +245,17 @@ void W3DScorch::invalidateTexture()
 	}
 }
 
+Real W3DScorch::s_burnOnlyStock = -1.0f;
+
 void W3DScorch::addScorch(Vector3 location, Real radius, Scorches type)
 {
+	const Bool burnOnly = s_burnOnlyStock >= 0.0f;	// GeneralsX @feature dhaap 27/12/2026 fuel-air blast: burnt ground, no crater
 	// GeneralsX @feature dhaap 11/12/2026 ModernCraters: big gameplay blasts also leave a crater (small arms / small
 	// rockets only scorch). Radius before the ModernBattleDamage widening below.
 	Bool cratered = false;
-	const Real stockRadius = radius;	// GeneralsX @feature dhaap 24/12/2026 GraphicsMaster: the classic view draws this one
+	const Real stockRadius = burnOnly ? s_burnOnlyStock : radius;	// GeneralsX @feature dhaap 24/12/2026 GraphicsMaster: the classic view draws this one
 	// GeneralsX @feature dhaap 24/12/2026 GraphicsMaster: recorded under the classic view too (drawn when modern is back)
-	if (m_deduplicateScorches && TheGlobalData != nullptr && GraphicsMaster::userModern(TheGlobalData->m_modernCraters))
+	if (!burnOnly && m_deduplicateScorches && TheGlobalData != nullptr && GraphicsMaster::userModern(TheGlobalData->m_modernCraters))
 	{
 		cratered = addCrater(location, radius);
 		if (cratered)
@@ -261,7 +264,7 @@ void W3DScorch::addScorch(Vector3 location, Real radius, Scorches type)
 	// GeneralsX @feature dhaap 08/12/2026 ModernBattleDamage: big blasts leave a wider burn mark (gameplay scorches only, not the
 	// map's static ones). Small scorches are unchanged; from radius 12 up the mark grows smoothly to +40 % at radius 40+.
 	// Scorches already stay until evicted (MAX_SCORCH_MARKS), so lifetime needs no change. Visual only.
-	if (m_deduplicateScorches && TheGlobalData != nullptr && GraphicsMaster::userModern(TheGlobalData->m_modernBattleDamage) && radius > 12.0f && !cratered)
+	if (m_deduplicateScorches && TheGlobalData != nullptr && GraphicsMaster::userModern(TheGlobalData->m_modernBattleDamage) && radius > 12.0f && !cratered && !burnOnly)
 	{
 		Real t = (radius - 12.0f) / 28.0f;
 		t = (t > 1.0f) ? 1.0f : t;
@@ -385,6 +388,8 @@ W3DScorch::WriteScorchResult W3DScorch::writeScorchToBuffer(const TScorch& scorc
                                                           UnsignedShort* curIb)
 {
 	Real radius = GraphicsMaster::isClassic() ? scorch.stockRadius : scorch.radius;	// GeneralsX @feature dhaap 24/12/2026 GraphicsMaster
+	if (radius <= 0.0f)
+		return SCORCH_SKIPPED;	// GeneralsX @feature dhaap 27/12/2026 a modern-only burn mark under the classic view
 	Vector3 loc = scorch.location;
 	Int type = scorch.scorchType;
 	Real amtToFloat = MAP_HEIGHT_SCALE / 10;

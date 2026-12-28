@@ -116,7 +116,7 @@ namespace
 	FireSlot s_fires[W3DFireLights::MAX_FIRE_LIGHTS];
 	FlashSlot s_flashes[W3DFireLights::MAX_FLASH_LIGHTS];
 	// GeneralsX @feature dhaap 17/12/2026 ModernProjectiles: rocket motor lights, re-assigned every frame (nearest the camera)
-	struct MotorReq { Vector3 pos; Real intensity; Bool red; };
+	struct MotorReq { Vector3 pos; Real intensity; Bool red; Real reach; Real glow; };	// GeneralsX @feature dhaap 27/12/2026 ModernCookOff: reach, glow (a jet of flame on the ground)
 	W3DDynamicLight *s_motorLights[W3DFireLights::MAX_MOTOR_LIGHTS] = {};
 	MotorReq s_motorReqs[32];
 	Int s_numMotorReqs = 0;
@@ -366,13 +366,15 @@ void W3DFireLights::addMuzzleFlash(const Vector3 &pos, float scale, bool red)
 }
 
 // GeneralsX @feature dhaap 17/12/2026 ModernProjectiles
-void W3DFireLights::addMotorLight(const Vector3 &pos, float intensity, bool red)
+void W3DFireLights::addMotorLight(const Vector3 &pos, float intensity, bool red, float reach, float glow)
 {
 	if (!s_active || s_numMotorReqs >= (Int)(sizeof(s_motorReqs) / sizeof(s_motorReqs[0])))
 		return;
 	s_motorReqs[s_numMotorReqs].pos = pos;
 	s_motorReqs[s_numMotorReqs].intensity = intensity;
 	s_motorReqs[s_numMotorReqs].red = red;
+	s_motorReqs[s_numMotorReqs].reach = reach;	// GeneralsX @feature dhaap 27/12/2026 ModernCookOff
+	s_motorReqs[s_numMotorReqs].glow = glow;
 	++s_numMotorReqs;
 }
 
@@ -675,14 +677,14 @@ void W3DFireLights::update(RTS3DScene *scene, CameraClass *camera)
 				continue;
 			const MotorReq &r = s_motorReqs[s];
 			const Real e = r.intensity;
-			const Real range = MOTOR_RANGE * (0.6f + 0.4f * std::min(e, 1.5f));
+			const Real range = MOTOR_RANGE * (0.6f + 0.4f * std::min(e, 1.5f)) * r.reach;
 			light->setEnabled(true);
 			light->Set_Position(r.pos);
 			light->Set_Far_Attenuation_Range(range * 0.1f, range);
 			const Vector3 &color = r.red ? HEROIC_COLOR : MOTOR_COLOR;
 			light->Set_Ambient(color * (e * MOTOR_AMBIENT));
 			light->Set_Diffuse(color * (e * MOTOR_DIFFUSE));
-			light->setExternalGlow(color, e * MOTOR_GLOW);
+			light->setExternalGlow(color, e * (MOTOR_GLOW + r.glow));
 		}
 		s_numMotorReqs = 0;
 	}

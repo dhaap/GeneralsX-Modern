@@ -34,6 +34,9 @@ set(WWLIB_SRC
     cstraw.h
     Except.cpp
     Except.h
+    GXFsPath.h
+    GXWinDiag.cpp
+    GXWinDiag.h
     FastAllocator.cpp
     FastAllocator.h
     ffactory.cpp

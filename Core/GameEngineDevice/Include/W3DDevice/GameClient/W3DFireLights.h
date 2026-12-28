@@ -43,7 +43,8 @@ public:
 	static void addMuzzleFlash(const Vector3 &pos, float scale, bool red = false);	// GeneralsX @bugfix dhaap 25/12/2026 heroic red: red
 	/// GeneralsX @feature dhaap 17/12/2026 ModernProjectiles: a burning rocket motor at this world position this frame (call every
 	/// frame while it burns; intensity ~0.5 small rockets .. 1.5 ballistic missiles, already flickered). Own small pool, nearest first.
-	static void addMotorLight(const Vector3 &pos, float intensity, bool red = false);
+	/// GeneralsX @feature dhaap 27/12/2026 ModernCookOff: reach scales its range, glow adds a ground splat (a jet of flame standing on a wreck)
+	static void addMotorLight(const Vector3 &pos, float intensity, bool red = false, float reach = 1.0f, float glow = 0.0f);
 	/// map unload: release every light
 	static void reset();
 	static void dropPending();	///< GeneralsX @perf dhaap 26/12/2026 forgets the flashes asked for since the last update

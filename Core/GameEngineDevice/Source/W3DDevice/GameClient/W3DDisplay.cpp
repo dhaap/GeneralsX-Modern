@@ -144,6 +144,7 @@ static void drawFramerateBar();
 #include "W3DDevice/GameClient/W3DJetVapor.h"	// GeneralsX @feature dhaap 10/12/2026 ModernJetVapor
 #include "W3DDevice/GameClient/W3DNukeFX.h"
 #include "W3DDevice/GameClient/W3DHudArt.h"
+#include "W3DDevice/GameClient/W3DEffekseer.h"	// GeneralsX @feature dhaap 27/12/2026 ModernEffekseer
 #include "W3DDevice/GameClient/W3DProjectileFX.h"	// GeneralsX @feature dhaap 17/12/2026 ModernProjectiles
 #include "W3DDevice/GameClient/W3DWeather.h"	// GeneralsX @feature dhaap 10/12/2026 ModernWeather
 #include "GameLogic/PartitionManager.h"	// GeneralsX @feature dhaap 08/12/2026 ModernShroud test aid (also DUMP_PERF_STATS)
@@ -1072,6 +1073,15 @@ void W3DDisplay::init()
 	// GeneralsX @feature dhaap 30/11/2026 ModernMeshSmoothing: meshes are refined as they load, so set it before any asset
 	MeshModelClass::Set_Modern_Smoothing_Level(TheGlobalData->isModernMeshSmoothing() ? TheGlobalData->m_modernMeshSmoothingLevel : 0);
 
+	// GeneralsX @feature dhaap 27/12/2026 ModernMeshAO: occlusion is traced as models are assembled, so set it before any asset
+	MeshModelClass::Set_Modern_AO(TheGlobalData->isModernMeshAO());
+	{
+		// traced results are derived from the game's models: they stay in the player's own user-data folder
+		AsciiString aoCache = TheGlobalData->getPath_UserData();
+		aoCache.concat("GeneralsXMeshAO.cache");
+		MeshModelClass::Set_Modern_AO_Cache(TheGlobalData->isModernMeshAO() ? aoCache.str() : nullptr);
+	}
+
 	// create a new asset manager
 	m_assetManager = NEW W3DAssetManager;
 	m_assetManager->Register_Prototype_Loader(&_ParticleEmitterLoader );
@@ -1310,6 +1320,7 @@ void W3DDisplay::reset()
 	W3DJetVapor::reset();	// GeneralsX @feature dhaap 10/12/2026 ModernJetVapor
 	W3DNukeFX::reset();	// GeneralsX @feature dhaap 25/12/2026 ModernNuke
 	W3DProjectileFX::reset();	// GeneralsX @feature dhaap 17/12/2026 ModernProjectiles
+	W3DEffekseer::reset();	// GeneralsX @feature dhaap 27/12/2026 ModernEffekseer
 	W3DWeather::reset();	// GeneralsX @feature dhaap 10/12/2026 ModernWeather
 
 	// TheSuperHackers @tweak Discard the current glyphs and start with a clean slate.
@@ -2250,6 +2261,25 @@ static DrawableID s_followId = INVALID_DRAWABLE_ID;
 static Int s_autoPitch = -1;
 static Real s_autoPitchDeg = 0.0f, s_autoYawDeg = -1000.0f;
 
+// GeneralsX @feature dhaap 27/12/2026 ModernMotionBlur checks: GX_DEV "campan" moves the GX_AUTOCAMERA point / yaw / zoom at a steady rate
+static Real s_devPanX = 0.0f, s_devPanY = 0.0f, s_devYawRate = 0.0f, s_devZoomRate = 0.0f;	// map fractions / s, degrees / s, zoom / s
+
+Bool W3DDisplay_DevSetCameraPan(Real dfx, Real dfy, Real yawDegPerSec, Real zoomPerSec)
+{
+	s_devPanX = dfx;
+	s_devPanY = dfy;
+	s_devYawRate = yawDegPerSec;
+	s_devZoomRate = zoomPerSec;
+	return s_autoCam > 0;
+}
+
+// "camera off": the tactical camera is the player's again (keyboard / edge scrolling can be measured)
+void W3DDisplay_DevReleaseCamera()
+{
+	s_autoCam = 0;
+	s_devPanX = s_devPanY = s_devYawRate = s_devZoomRate = 0.0f;
+}
+
 void W3DDisplay_DevSetCamera(Real fx, Real fy, Real zoom, Bool hasPitch, Real pitchDeg, Real yawDeg)
 {
 	s_autoCam = 1;
@@ -2369,6 +2399,19 @@ static Bool gxPlayTestFxAtCentre(const FXList *fx, Bool onUnit, Bool air = FALSE
 	return TRUE;
 }
 
+// GeneralsX @feature dhaap 27/12/2026 ModernEffekseer dev "efk play": the terrain point under the screen centre
+Bool W3DDisplay_DevCentreGround(Coord3D *ground)
+{
+	if (TheTacticalView == nullptr || ground == nullptr)
+		return FALSE;
+	Int originX = 0, originY = 0;
+	TheTacticalView->getOrigin(&originX, &originY);
+	ICoord2D centre;
+	centre.x = originX + TheTacticalView->getWidth() / 2;
+	centre.y = originY + TheTacticalView->getHeight() / 2;
+	return TheTacticalView->screenToTerrain(&centre, ground);
+}
+
 Bool W3DDisplay_DevPlayFx(const char *name, Bool onUnit, Bool air)
 {
 	if (TheFXListStore == nullptr)
@@ -2377,7 +2420,9 @@ Bool W3DDisplay_DevPlayFx(const char *name, Bool onUnit, Bool air)
 }
 
 // GeneralsX @bugfix dhaap 09/12/2026 GX_DEV "spawn <Thing> [player]" (land mine visibility checks)
-Bool W3DDisplay_DevSpawn(const char *name, Int playerIndex)
+// GeneralsX @perf dhaap 27/12/2026 count > 1: a square grid of that many objects around the screen centre (spacing in
+// world units), for army-sized frame-time scenes
+Bool W3DDisplay_DevSpawn(const char *name, Int playerIndex, Int count, Real spacing)
 {
 	if (TheThingFactory == nullptr || TheTacticalView == nullptr || ThePlayerList == nullptr)
 		return FALSE;
@@ -2395,6 +2440,25 @@ Bool W3DDisplay_DevSpawn(const char *name, Int playerIndex)
 	Player *player = ThePlayerList->getNthPlayer(playerIndex >= 0 ? playerIndex : rts::getObservedOrLocalPlayerIndex_Safe());
 	if (player == nullptr || player->getDefaultTeam() == nullptr)
 		return FALSE;
+	if (count > 1)
+	{
+		const Int side = (Int)ceil(sqrt((double)count));
+		for (Int i = 0; i < count; ++i)
+		{
+			Object *gridObj = TheThingFactory->newObject(tmpl, player->getDefaultTeam());
+			if (gridObj == nullptr)
+				return FALSE;
+			Coord3D pos = ground;
+			pos.x += ((Real)(i % side) - 0.5f * (Real)(side - 1)) * spacing;
+			pos.y += ((Real)(i / side) - 0.5f * (Real)(side - 1)) * spacing;
+			pos.z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(pos.x, pos.y) : ground.z;
+			gridObj->setPosition(&pos);
+			s_devLastSpawn = gridObj->getID();
+			s_devSpawned.push_back(gridObj->getID());
+		}
+		fprintf(stderr, "[GXDEV] spawned %d x %s around %.1f %.1f\n", (int)count, name, ground.x, ground.y);
+		return TRUE;
+	}
 	Object *obj = TheThingFactory->newObject(tmpl, player->getDefaultTeam());
 	if (obj == nullptr)
 		return FALSE;
@@ -2598,7 +2662,8 @@ void W3DDisplay_DevDespawn(Bool unitsOnly)
 // GeneralsX @feature dhaap 22/12/2026 GX_DEV "hit <0|1|2>": reports a weapon hit (0 bullet, 1 tank shell / rocket, 2 artillery)
 // on the object from the last "spawn" to the client hit hook, at a random spot of its camera-facing half, shot from the
 // camera. Client only: no damage is dealt.
-Bool W3DDisplay_DevHitSpawned(Int cls)
+// GeneralsX @feature dhaap 27/12/2026 at != nullptr: the spot as fractions (x, y of the bounding radius -1..1, z of the height 0..1), for repeatable checks
+Bool W3DDisplay_DevHitSpawned(Int cls, const Real *at)
 {
 	Object *obj = TheGameLogic ? TheGameLogic->findObjectByID(s_devLastSpawn) : nullptr;
 	if (obj == nullptr || GameClient::s_structureHitHook == nullptr)
@@ -2607,13 +2672,15 @@ Bool W3DDisplay_DevHitSpawned(Int cls)
 	const Real r = obj->getGeometryInfo().getBoundingCircleRadius();
 	const Real h = std::max(8.0f, obj->getGeometryInfo().getMaxHeightAbovePosition());
 	Coord3D p;
-	p.x = c->x + GameClientRandomValueReal(-0.45f, 0.45f) * r;
-	p.y = c->y + GameClientRandomValueReal(-0.45f, 0.45f) * r;
-	p.z = c->z + GameClientRandomValueReal(0.15f, 0.6f) * h;
+	p.x = c->x + (at ? at[0] : GameClientRandomValueReal(-0.45f, 0.45f)) * r;
+	p.y = c->y + (at ? at[1] : GameClientRandomValueReal(-0.45f, 0.45f)) * r;
+	p.z = c->z + (at ? at[2] : GameClientRandomValueReal(0.15f, 0.6f)) * h;
 	static const Int types[3] = { DAMAGE_SMALL_ARMS, DAMAGE_ARMOR_PIERCING, DAMAGE_EXPLOSION };
 	static const Real dmg[3] = { 10.0f, 80.0f, 300.0f }, rad[3] = { 0.0f, 5.0f, 20.0f };
 	cls = std::min(2, std::max(0, cls));
+	W3DBuildingDamage::s_devExactHit = at != nullptr;
 	GameClient::s_structureHitHook(&p, obj, nullptr, dmg[cls], types[cls], rad[cls]);
+	W3DBuildingDamage::s_devExactHit = false;
 	return TRUE;
 }
 
@@ -2795,6 +2862,7 @@ AGAIN:
 			// GeneralsX @feature dhaap 17/12/2026 ModernProjectiles: missile flames / trails / motor lights on the drawn positions (no-op unless on; before the fire lights)
 			W3DNukeFX::update(primaryW3DView->get3DCamera());	// GeneralsX @feature dhaap 25/12/2026 ModernNuke
 			W3DProjectileFX::update(primaryW3DView->get3DCamera());
+			W3DEffekseer::update();	// GeneralsX @feature dhaap 27/12/2026 ModernEffekseer: advance the effects by the render clock (no-op unless one plays)
 			// GeneralsX @feature dhaap 08/12/2026 ModernFireLights: fire / muzzle flash point lights for this frame (no-op unless the option is on)
 			W3DFireLights::update(m_3DScene, primaryW3DView->get3DCamera());
 			// GeneralsX @feature dhaap 08/12/2026 ModernHeatHaze: heat shimmer sources for this frame (no-op unless the option is on)
@@ -3049,6 +3117,16 @@ AGAIN:
 							s_panStart = std::chrono::steady_clock::now();
 						}
 						const Real panT = s_pan ? (Real)std::chrono::duration<double>(std::chrono::steady_clock::now() - s_panStart).count() : 0.0f;
+						// GeneralsX @feature dhaap 27/12/2026 ModernMotionBlur checks: GX_DEV "campan" (steady pan / rotation / zoom by real time)
+						Real devPanDt = 0.0f;
+						{
+							static std::chrono::steady_clock::time_point s_devPanLast = std::chrono::steady_clock::now();
+							const std::chrono::steady_clock::time_point devPanNow = std::chrono::steady_clock::now();
+							devPanDt = WWMath::Min((Real)std::chrono::duration<double>(devPanNow - s_devPanLast).count(), 0.1f);
+							s_devPanLast = devPanNow;
+							s_autoCamX += s_devPanX * devPanDt;
+							s_autoCamY += s_devPanY * devPanDt;
+						}
 						pos.x = ((Real)map->getXExtent() - 2.0f * border) * (s_autoCamX + s_panX * panT) * MAP_XY_FACTOR;
 						pos.y = ((Real)map->getYExtent() - 2.0f * border) * (s_autoCamY + s_panY * panT) * MAP_XY_FACTOR;
 						pos.z = 0.0f;
@@ -3153,6 +3231,15 @@ AGAIN:
 							}
 						}
 						TheTacticalView->lookAt(&pos);
+						if (s_devZoomRate != 0.0f)	// GeneralsX @feature dhaap 27/12/2026 ModernMotionBlur checks ("campan")
+							s_autoCamZoom = WWMath::Clamp((s_autoCamZoom > 0.0f ? s_autoCamZoom : TheTacticalView->getZoom()) + s_devZoomRate * devPanDt, 0.1f, 1.0f);
+						if (s_devYawRate != 0.0f)
+						{
+							if (s_autoPitch > 0 && s_autoYawDeg > -999.0f)
+								s_autoYawDeg += s_devYawRate * devPanDt;
+							else
+								TheTacticalView->setAngle(TheTacticalView->getAngle() + DEG_TO_RADF(s_devYawRate * devPanDt));
+						}
 						if (s_autoCamZoom > 0.0f)
 							TheTacticalView->setZoom(s_autoCamZoom);
 						// GeneralsX @feature dhaap 08/12/2026 GX_AUTOCAMERA_PITCH=<degrees> (optional ,<yaw degrees>) tilts the camera

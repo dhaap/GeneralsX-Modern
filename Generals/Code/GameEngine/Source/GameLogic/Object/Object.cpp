@@ -57,6 +57,7 @@
 #include "GameClient/Anim2D.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/GameClient.h"	// GeneralsX @feature dhaap 27/12/2026 ModernCookOff
 #include "GameClient/Eva.h"
 #include "GameClient/InGameUI.h"
 
@@ -4236,6 +4237,10 @@ void Object::onDie( DamageInfo *damageInfo )
 	DEBUG_ASSERTCRASH(m_hasDiedAlready == false, ("Object::onDie has been called multiple times. This is invalid. jkmcd"));
 	m_hasDiedAlready = true;
 #endif
+
+	// GeneralsX @feature dhaap 27/12/2026 ModernCookOff: client-only notice (reads this object, changes nothing in the logic)
+	if (GameClient::s_vehicleDiedHook != nullptr && isKindOf(KINDOF_VEHICLE))
+		GameClient::s_vehicleDiedHook(this, damageInfo->in.m_deathType == DEATH_CRUSHED || damageInfo->in.m_deathType == DEATH_SPLATTED);
 
 	Bool selfInflicted = (damageInfo->in.m_sourceID == getID());
 

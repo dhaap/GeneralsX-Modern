@@ -2338,6 +2338,7 @@ WW3DErrorType MeshModelClass::write_stage_texcoords(ChunkSaveClass & csave,MeshS
 #include <cstring>
 #include <cctype>
 #include <chrono>
+#include "meshmdlao.h"	// GeneralsX @feature dhaap 27/12/2026 ModernMeshAO
 
 static int _ModernSmoothingLevel = 0;
 
@@ -2478,11 +2479,17 @@ namespace
 		return nullptr;
 	}
 	thread_local const SmoothLimits * s_unitLimits = nullptr;
+	// GeneralsX @feature dhaap 27/12/2026 ModernMeshAO: triangles made by the previous refinement pass (only those are looked at again)
+	thread_local std::vector<unsigned char> s_aoActive;
 }
 
 bool MeshModelClass::apply_modern_smoothing(MeshLoadContextClass * context)
 {
-	if (_ModernSmoothingLevel <= 0) return false;
+	const bool aoRefine = Is_Modern_AO();	// GeneralsX @feature dhaap 27/12/2026 ModernMeshAO
+	if (_ModernSmoothingLevel <= 0 && !aoRefine) return false;
+	// GeneralsX @feature dhaap 27/12/2026 Rebuilt models (scripts/tooling/models) carry the user text marker "GXMODEL":
+	// they are already round and bevelled, so they are never refined a second time.
+	if (UserText != nullptr && strstr(UserText->Get_Array(), "GXMODEL") != nullptr) return false;
 	if (Get_Flag(ALIGNED) || Get_Flag(ORIENTED) || Get_Flag(TWO_SIDED) || Get_Flag(SORT)) return false;
 	if (SortLevel != SORT_LEVEL_NONE) return false;
 	if (W3dAttributes & (W3D_MESH_FLAG_COLLISION_BOX | W3D_MESH_FLAG_SHADOW | W3D_MESH_FLAG_ALIGNED)) return false;
@@ -2536,12 +2543,28 @@ bool MeshModelClass::apply_modern_smoothing(MeshLoadContextClass * context)
 	const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
 	bool changed = false;
 	int levels = building ? 1 : _ModernSmoothingLevel;
+	if (_ModernSmoothingLevel <= 0) levels = 0;
 	s_unitLimits = building ? nullptr : smooth_unit_profile(upperName, &levels);
 	for (int level = 0; level < levels; level++) {
 		if (!modern_smoothing_pass(context, building)) break;
 		changed = true;
 	}
 	s_unitLimits = nullptr;
+	/*
+	** GeneralsX @feature dhaap 27/12/2026 ModernMeshAO: per-vertex occlusion cannot show a shadow that starts and ends inside one large face (a floor
+	** between walls, a wall behind a tank's turret). Edges along which the mesh's own occlusion is not linear get a
+	** vertex in the middle (straight, nothing moves), up to four times, so the bake has vertices where it needs them.
+	** Flat open faces stay as they are.
+	*/
+	if (aoRefine && !Get_Flag(SKIN) && (W3dAttributes & W3D_MESH_FLAG_HIDDEN) == 0) {
+		const int budget = oldVerts * 6 + 600;
+		s_aoActive.clear();
+		for (int level = 0; level < 3 && VertexCount < budget && VertexCount < 16000; level++) {
+			if (!modern_smoothing_pass(context, building, 1)) break;
+			changed = true;
+		}
+		s_aoActive.clear();
+	}
 	static int debug = -1;
 	if (debug < 0) {
 		const char * env = getenv("GX_SMOOTH_DEBUG");
@@ -2557,7 +2580,7 @@ bool MeshModelClass::apply_modern_smoothing(MeshLoadContextClass * context)
 	return changed;
 }
 
-bool MeshModelClass::modern_smoothing_pass(MeshLoadContextClass * context, bool building)
+bool MeshModelClass::modern_smoothing_pass(MeshLoadContextClass * context, bool building, int mode)
 {
 	const SmoothLimits & lim = building ? SmoothLimitsBuilding : (s_unitLimits != nullptr ? *s_unitLimits : SmoothLimitsDefault);
 	const int vcount = VertexCount;
@@ -2705,7 +2728,103 @@ bool MeshModelClass::modern_smoothing_pass(MeshLoadContextClass * context, bool 
 	*/
 	int splitCount = 0;
 	int rejTopo = 0, rejFace = 0, rejCorner = 0, rejSwing = 0, rejFlat = 0;	// GX_SMOOTH_DEBUG=2 reasons
+	if (mode == 1) {
+		// GeneralsX @feature dhaap 27/12/2026 ModernMeshAO: mark the edges along which the mesh's own occlusion is not linear (see apply_modern_smoothing)
+		Vector3 mn = pos[0], mx = pos[0];
+		for (int v = 1; v < vcount; v++) {
+			mn.Update_Min(pos[v]);
+			mx.Update_Max(pos[v]);
+		}
+		const float maxDist = ModernAO::Max_Distance(0.5f * (mx - mn).Length());
+		const float minLen = 0.35f * maxDist;
+		const float threshold = 0.10f;
+		ModernAO::AOBvh bvh;
+		bvh.Tris.reserve(pcount);
+		for (int t = 0; t < pcount; t++) {
+			ModernAO::AOTri at;
+			at.A = pos[tri[t].I];
+			at.E1 = pos[tri[t].J] - at.A;
+			at.E2 = pos[tri[t].K] - at.A;
+			at.Mesh = 0;
+			bvh.Tris.push_back(at);
+		}
+		const unsigned char cross = 1;
+		const bool useActive = ((int)s_aoActive.size() == pcount);
+		std::vector<float> dev(edges.size(), 0.0f);
+		// the marks only depend on the geometry: look them up before tracing (per-user cache, see meshmdlao.cpp)
+		ModernAO::Hash key;
+		key.Add_Int(ModernAO::CACHE_VERSION);
+		key.Add_Int('R');
+		key.Add_Int(vcount);
+		key.Add_Int(pcount);
+		key.Add_Int((int)edges.size());
+		key.Add(pos, sizeof(Vector3) * vcount);
+		key.Add(nrm, sizeof(Vector3) * vcount);
+		key.Add(tri, sizeof(TriIndex) * pcount);
+		if (useActive) key.Add(s_aoActive.data(), s_aoActive.size());
+		std::vector<unsigned char> marks;
+		const bool cached = ModernAO::Cache_Find(key, marks) && marks.size() == edges.size();
+		if (cached) {
+			for (size_t i = 0; i < edges.size(); i++) dev[i] = marks[i] ? 1.0f : 0.0f;
+		} else {
+			bvh.Build();
+		}
+		for (int t = 0; t < pcount && !cached; t++) {
+			if (useActive && !s_aoActive[t]) continue;
+			const Vector3 p[3] = { pos[tri[t].I], pos[tri[t].J], pos[tri[t].K] };
+			bool can[3];
+			bool any = false;
+			for (int e = 0; e < 3; e++) {
+				const int eid = triEdge[t * 3 + e];
+				can[e] = eid >= 0 && edges[eid].Consistent && edges[eid].Bone >= 0 && (p[(e + 1) % 3] - p[e]).Length() >= minLen;
+				any = any || can[e];
+			}
+			if (!any) continue;
+			Vector3 fn;
+			Vector3::Cross_Product(p[1] - p[0], p[2] - p[0], &fn);
+			const float fl = fn.Length();
+			if (fl < 1.0e-7f) continue;
+			fn *= 1.0f / fl;
+			const Vector3 centroid = (p[0] + p[1] + p[2]) * (1.0f / 3.0f);
+			float w = 1.0f;
+			float c[3];
+			for (int k = 0; k < 3; k++) {
+				c[k] = ModernAO::Occlusion(bvh, ModernAO::Origin(p[k], centroid, fn, maxDist), fn, maxDist, 0, &cross, false, 0.0f, 0, 2, &w);
+				c[k] /= w;
+			}
+			float cc = ModernAO::Occlusion(bvh, centroid + fn * (0.004f * maxDist), fn, maxDist, 0, &cross, false, 0.0f, 0, 2, &w) / w;
+			const bool faceSplit = fabsf(cc - (c[0] + c[1] + c[2]) * (1.0f / 3.0f)) > threshold;
+			for (int e = 0; e < 3; e++) {
+				if (!can[e]) continue;
+				const Vector3 mid = (p[e] + p[(e + 1) % 3]) * 0.5f;
+				const float m = ModernAO::Occlusion(bvh, ModernAO::Origin(mid, centroid, fn, maxDist), fn, maxDist, 0, &cross, false, 0.0f, 0, 2, &w) / w;
+				float d = fabsf(m - 0.5f * (c[e] + c[(e + 1) % 3]));
+				if (faceSplit && d <= threshold) d = threshold * 1.01f;
+				const int eid = triEdge[t * 3 + e];
+				if (d > dev[eid]) dev[eid] = d;
+			}
+		}
+		if (!cached) {
+			marks.resize(edges.size());
+			for (size_t i = 0; i < edges.size(); i++) marks[i] = (dev[i] > threshold) ? 1 : 0;
+			ModernAO::Cache_Store(key, marks.data(), marks.size());
+		}
+		for (size_t i = 0; i < edges.size(); i++) {
+			if (dev[i] <= threshold) continue;
+			SmoothEdge & se = edges[i];
+			se.MidPos = (se.A + se.B) * 0.5f;
+			for (int sd = 0; sd < 2; sd++) {
+				Vector3 n = se.NA[sd] + se.NB[sd];
+				if (n.Length2() < 1.0e-8f) n = se.NA[sd];
+				if (n.Length2() > 1.0e-8f) n.Normalize();
+				se.MidNorm[sd] = n;
+			}
+			se.Split = true;
+			splitCount++;
+		}
+	}
 	for (size_t i = 0; i < edges.size(); i++) {
+		if (mode != 0) break;
 		SmoothEdge & se = edges[i];
 		if (!se.Consistent || se.Count != 2 || se.Bone < 0) { rejTopo++; continue; }
 		// crease angle: normals averaged across a corner of flat faces (box / roof corners) are far from the
@@ -3011,6 +3130,14 @@ bool MeshModelClass::modern_smoothing_pass(MeshLoadContextClass * context, bool 
 
 	VertexCount = newVertexCount;
 	PolyCount = npc;
+
+	if (mode == 1) {
+		// GeneralsX @feature dhaap 27/12/2026 ModernMeshAO: the next refinement pass only looks at the triangles that were just cut
+		std::vector<int> children(pcount, 0);
+		for (int i = 0; i < npc; i++) children[parent[i]]++;
+		s_aoActive.resize(npc);
+		for (int i = 0; i < npc; i++) s_aoActive[i] = (children[parent[i]] > 1) ? 1 : 0;
+	}
 
 	// the curved surface bulges past the authored bounds by at most maxOffset
 	if (maxOffset > 0.0f) {

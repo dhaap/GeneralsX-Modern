@@ -169,6 +169,8 @@ W3DPostProcess::W3DPostProcess()
 	, m_giHalfTexture(nullptr)
 	, m_giHalfSurface(nullptr)
 	, m_opaqueCopyValid(false)
+	, m_pendingSkyCamera(nullptr)
+	, m_pendingSkySRGBMask(0)
 	, m_splitTargetsFailed(false)
 	, m_psAtmosphere(0)	// GeneralsX @feature dhaap 30/11/2026
 	, m_atmRefHeight(0.0f)
@@ -229,6 +231,7 @@ W3DPostProcess::~W3DPostProcess()
 		if (m_psSunShafts) pDev->DeletePixelShader(m_psSunShafts);
 		if (m_psHeatHazeMask) pDev->DeletePixelShader(m_psHeatHazeMask);	// GeneralsX @feature dhaap 08/12/2026 ModernHeatHaze
 		if (m_psHeatHaze) pDev->DeletePixelShader(m_psHeatHaze);
+		if (m_psMotionBlur) pDev->DeletePixelShader(m_psMotionBlur);	// GeneralsX @feature dhaap 27/12/2026 ModernMotionBlur
 		if (m_psReadability) pDev->DeletePixelShader(m_psReadability);	// GeneralsX @feature dhaap 08/12/2026 ModernReadability
 		if (m_psContactShadow) pDev->DeletePixelShader(m_psContactShadow);	// GeneralsX @feature dhaap 30/11/2026
 		if (m_psSSGI) pDev->DeletePixelShader(m_psSSGI);
@@ -284,6 +287,7 @@ W3DPostProcess::~W3DPostProcess()
 	m_psSky = 0;	// GeneralsX @feature dhaap 08/12/2026 ModernSky
 	m_psLensFinish = m_psLensFinishTilt = 0;	// GeneralsX @feature dhaap 08/12/2026 ModernLensFinish / ModernTiltShift
 	m_psHeatHazeMask = m_psHeatHaze = 0;	// GeneralsX @feature dhaap 08/12/2026 ModernHeatHaze
+	m_psMotionBlur = 0;	// GeneralsX @feature dhaap 27/12/2026 ModernMotionBlur
 	m_psReadability = 0;	// GeneralsX @feature dhaap 08/12/2026 ModernReadability
 	m_psContactShadow = 0;	// GeneralsX @feature dhaap 30/11/2026
 	m_psSSGI = 0;
@@ -396,6 +400,9 @@ bool W3DPostProcess::initShaders()
 				m_psHeatHazeMask = 0;
 			if (FAILED(pDev->CreatePixelShader(GXDevShaders::Resolve(W3DShaderBytecode::HeatHazePS), &m_psHeatHaze)))
 				m_psHeatHaze = 0;
+			// GeneralsX @feature dhaap 27/12/2026 ModernMotionBlur (optional)
+			if (FAILED(pDev->CreatePixelShader(GXDevShaders::Resolve(W3DShaderBytecode::MotionBlurPS), &m_psMotionBlur)))
+				m_psMotionBlur = 0;
 			// GeneralsX @feature dhaap 08/12/2026 ModernReadability (optional)
 			if (FAILED(pDev->CreatePixelShader(GXDevShaders::Resolve(W3DShaderBytecode::ReadabilityPS), &m_psReadability)))
 				m_psReadability = 0;
@@ -477,6 +484,7 @@ void W3DPostProcess::releaseResources()
 	if (m_shaftTexture) { m_shaftTexture->Release(); m_shaftTexture = nullptr; }
 	m_shaftTargetFailed = false;
 	releaseHeatHazeTargets();	// GeneralsX @feature dhaap 08/12/2026 ModernHeatHaze
+	releaseMotionBlurTargets();	// GeneralsX @feature dhaap 27/12/2026 ModernMotionBlur
 	releaseReadabilityTargets();	// GeneralsX @feature dhaap 08/12/2026 ModernReadability
 	// GeneralsX @feature dhaap 30/11/2026 ModernSSGI / ModernSSR targets
 	if (m_opaqueSurface) { m_opaqueSurface->Release(); m_opaqueSurface = nullptr; }
@@ -764,6 +772,7 @@ bool W3DPostProcess::beginScene()
 	m_airInScene = false;		// GeneralsX @bugfix dhaap 26/12/2026 set by renderAtmosphereInScene
 	m_aoAppliedInScene = false;		// GeneralsX @feature dhaap 30/11/2026 set by applySceneAOInScene during this frame's scene
 	m_opaqueCopyValid = false;		// GeneralsX @feature dhaap 30/11/2026 ModernSSR copy of this frame's scene
+	m_pendingSkyCamera = nullptr;	// GeneralsX @perf dhaap 27/12/2026
 	m_mbCaptured = false;			// GeneralsX @feature dhaap 30/11/2026 ModernBloom mask of this frame's scene
 	m_mbValid = false;
 	endGBuffer(false);				// GeneralsX @feature dhaap 07/12/2026 ModernGBuffer: written again by this frame's scene
@@ -951,6 +960,10 @@ bool W3DPostProcess::endSceneAndApply()
 	// before exposure / grade, so the UI is never touched and the TAA history (opaque split) never sees the animated offsets
 	if (TheGlobalData && TheGlobalData->isModernHeatHaze())
 		src = applyHeatHaze(src);
+	// GeneralsX @feature dhaap 27/12/2026 ModernMotionBlur: camera + fast-object blur on the linear HDR scene (everything drawn so far, particles included),
+	// before the exposure / tonemap / grade so bright things streak with their real energy; the UI is drawn after the chain
+	if (m_sceneHDR && TheGlobalData && TheGlobalData->isModernMotionBlur() && TheGlobalData->isModernHDR())
+		src = applyMotionBlur(src);
 	// GeneralsX @feature dhaap 07/12/2026 ModernHDR: auto exposure, then tonemap + grade from the RGBA16F scene into the 8-bit grade target
 	if (m_sceneHDR && m_gradeSurface && m_vsFullscreenSM3 && m_psColorGradeHDR && TheGlobalData->isModernHDR())	// GeneralsX @feature dhaap 24/12/2026 GraphicsMaster: not in the classic view
 	{
@@ -1714,9 +1727,8 @@ bool W3DPostProcess::ensureSplitTargets(D3DFORMAT format, bool needGI)
 
 // GeneralsX @feature dhaap 30/11/2026 ModernSSGI: bounce at half res from depth + the opaque copy, then the bilateral upsample
 // added (ONE, ONE) onto the scene target. GX_SSGI_DEBUG=1 adds the raw bounce.
-void W3DPostProcess::renderSSGI(IDirect3DSurface8 *sceneTarget, IDirect3DSurface8 *sceneDepth)
+void W3DPostProcess::renderSSGIHalf()
 {
-	static int s_debug = -10000;
 	LPDIRECT3DDEVICE8 pDev = DX8Wrapper::_Get_D3D_Device8();
 	const int halfW = (m_sceneWidth + 1) / 2;
 	const int halfH = (m_sceneHeight + 1) / 2;
@@ -1754,9 +1766,25 @@ void W3DPostProcess::renderSSGI(IDirect3DSurface8 *sceneTarget, IDirect3DSurface
 	setGBufferConstants(4, 7);
 	drawFullscreenSM3(m_psSSGI, halfW, halfH);
 	pDev->SetTexture(2, nullptr);
+}
 
-	DX8Wrapper::Set_DX8_Texture_Stage_State(1, D3DTSS_MINFILTER, D3DTEXF_POINT);
-	DX8Wrapper::Set_DX8_Texture_Stage_State(1, D3DTSS_MAGFILTER, D3DTEXF_POINT);
+void W3DPostProcess::renderSSGIComposite(IDirect3DSurface8 *sceneTarget, IDirect3DSurface8 *sceneDepth)
+{
+	static int s_debug = -10000;
+	LPDIRECT3DDEVICE8 pDev = DX8Wrapper::_Get_D3D_Device8();
+	const int halfW = (m_sceneWidth + 1) / 2;
+	const int halfH = (m_sceneHeight + 1) / 2;
+
+	// the sampler states the march set (other passes may have run in between)
+	DX8Wrapper::Set_DX8_Texture_Stage_State(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+	for (int stage = 0; stage < 3; ++stage)
+	{
+		DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP);
+		DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
+		DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_MINFILTER, D3DTEXF_POINT);
+		DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_MAGFILTER, D3DTEXF_POINT);
+		DX8Wrapper::Set_DX8_Texture_Stage_State(stage, D3DTSS_MIPFILTER, D3DTEXF_NONE);
+	}
 	pDev->SetRenderTarget(sceneTarget, sceneDepth);
 	D3DVIEWPORT8 vp = {0, 0, (DWORD)m_sceneWidth, (DWORD)m_sceneHeight, 0.0f, 1.0f};
 	pDev->SetViewport(&vp);
@@ -1841,6 +1869,8 @@ bool W3DPostProcess::applySceneAOInScene()
 		pDev->GetRenderState(s_savedStateTypes[i], &savedStates[i]);
 	}
 
+	if (!doMultiply)
+		flushPendingSky();	// GeneralsX @perf dhaap 27/12/2026 the scene target is still bound: before the copy / TAA below
 	if (doMultiply)
 	{
 		if (doAO)
@@ -1849,6 +1879,9 @@ bool W3DPostProcess::applySceneAOInScene()
 			renderContactHalf(doAO);
 
 		pDev->SetRenderTarget(sceneTarget, sceneDepth);
+		// GeneralsX @perf dhaap 27/12/2026 ModernSky joins this render pass (it was a pass of its own before the depth prepass)
+		pDev->SetViewport(&savedVp);
+		flushPendingSky();
 		D3DVIEWPORT8 vp = {0, 0, (DWORD)m_sceneWidth, (DWORD)m_sceneHeight, 0.0f, 1.0f};
 		pDev->SetViewport(&vp);
 		pDev->SetTexture(0, nullptr);
@@ -1883,6 +1916,8 @@ bool W3DPostProcess::applySceneAOInScene()
 		if (SUCCEEDED(pDev->CopyRects(sceneTarget, nullptr, 0, m_opaqueSurface, nullptr)))
 		{
 			m_opaqueCopyValid = true;
+			if (doSSGI)
+				renderSSGIHalf();	// GeneralsX @perf dhaap 27/12/2026 reads the copy, the depth and the G-buffer only: before the scene target is bound again
 			if (doGroundBlend)
 				renderGroundBlend(sceneTarget, sceneDepth);	// GeneralsX @feature dhaap 10/12/2026 ModernGroundBlend (before SSR / SSGI / weather: they see the grounded bases)
 			if (doWeathering)
@@ -1890,7 +1925,7 @@ bool W3DPostProcess::applySceneAOInScene()
 			if (doMetalSSR)
 				renderMetalSSR(sceneTarget, sceneDepth);	// GeneralsX @feature dhaap 07/12/2026 ModernReflections
 			if (doSSGI)
-				renderSSGI(sceneTarget, sceneDepth);
+				renderSSGIComposite(sceneTarget, sceneDepth);
 			if (doWet)
 			{
 				renderWeatherWet(sceneTarget, sceneDepth);
@@ -3533,6 +3568,27 @@ void W3DPostProcess::renderGBufferDebug(int mode)
 // GeneralsX @feature dhaap 08/12/2026 ModernSky: the sky behind the opaque world (see W3DPostProcess.h, SkyPS). Drawn into
 // the bound scene target at depth 1 (viewport depth range [1, 1]) with LESSEQUAL and no depth write, so it lands only on
 // pixels nothing was drawn on (cleared depth 1); RGB only (the destination alpha belongs to the water blend).
+void W3DPostProcess::setPendingSky(const CameraClass *camera)
+{
+	m_pendingSkyCamera = camera;
+	m_pendingSkySRGBMask = GXBridge::Get_SRGB_Mask();
+}
+
+void W3DPostProcess::flushPendingSky()
+{
+	if (m_pendingSkyCamera == nullptr)
+		return;
+	const CameraClass *camera = m_pendingSkyCamera;
+	m_pendingSkyCamera = nullptr;
+	// drawn with the sRGB sampler mask of the point where it was queued
+	const unsigned mask = GXBridge::Get_SRGB_Mask();
+	if (mask != m_pendingSkySRGBMask)
+		GXBridge::Set_SRGB_Mask(m_pendingSkySRGBMask);
+	renderModernSky(*camera);
+	if (mask != m_pendingSkySRGBMask)
+		GXBridge::Set_SRGB_Mask(mask);
+}
+
 void W3DPostProcess::renderModernSky(const CameraClass &camera)
 {
 	if (!m_isSceneActive || !m_psSky || !m_vsFullscreenSM3 || !W3DModernSky::isActive() || isEnvCapturing())

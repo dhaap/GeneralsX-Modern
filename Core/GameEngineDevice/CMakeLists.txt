@@ -72,12 +72,14 @@ set(GAMEENGINEDEVICE_SRC
     Include/W3DDevice/GameClient/W3DHudArt.h
     Include/W3DDevice/GameClient/W3DNukeFX.h
     Include/W3DDevice/GameClient/W3DProjectileFX.h
+    Include/W3DDevice/GameClient/W3DEffekseer.h
     Include/W3DDevice/GameClient/W3DGroundCover.h
     Include/W3DDevice/GameClient/W3DWeather.h
     Include/W3DDevice/GameClient/W3DLightCones.h
     Include/W3DDevice/GameClient/W3DDestruction.h
     Include/W3DDevice/GameClient/W3DBuildingDamage.h
     Include/W3DDevice/GameClient/W3DWallBreach.h
+    Include/W3DDevice/GameClient/W3DVoxelDestruction.h
     Include/W3DDevice/GameClient/W3DHeatHaze.h
     Include/W3DDevice/GameClient/W3DUnitContact.h
 #    Include/W3DDevice/GameClient/W3DRoadBuffer.h
@@ -188,14 +190,17 @@ set(GAMEENGINEDEVICE_SRC
     Source/W3DDevice/GameClient/W3DHudArt.cpp
     Source/W3DDevice/GameClient/W3DNukeFX.cpp
     Source/W3DDevice/GameClient/W3DProjectileFX.cpp
+    Source/W3DDevice/GameClient/W3DEffekseer.cpp
     Source/W3DDevice/GameClient/W3DGroundCover.cpp
     Source/W3DDevice/GameClient/W3DGroundBlend.cpp
     Source/W3DDevice/GameClient/W3DWeathering.cpp
     Source/W3DDevice/GameClient/W3DWeather.cpp
     Source/W3DDevice/GameClient/W3DLightCones.cpp
+    Source/W3DDevice/GameClient/W3DMotionBlur.cpp
     Source/W3DDevice/GameClient/W3DDestruction.cpp
     Source/W3DDevice/GameClient/W3DBuildingDamage.cpp
     Source/W3DDevice/GameClient/W3DWallBreach.cpp
+    Source/W3DDevice/GameClient/W3DVoxelDestruction.cpp
     Source/W3DDevice/GameClient/W3DHeatHaze.cpp
     Source/W3DDevice/GameClient/W3DUnitContact.cpp
 #    Source/W3DDevice/GameClient/W3DRoadBuffer.cpp
@@ -273,6 +278,7 @@ target_link_libraries(corei_gameenginedevice_private INTERFACE
     corei_always
     corei_main
     stb
+    gx_effekseer_iface	# GeneralsX @feature dhaap 27/12/2026 ModernEffekseer (empty without GX_EFFEKSEER)
 )
 
 # GeneralsX @build BenderAI 13/02/2026 Platform-specific multimedia stubs

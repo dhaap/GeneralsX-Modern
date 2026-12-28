@@ -32,6 +32,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include "WWLib/GXFsPath.h"
 #include <string>
 
 namespace
@@ -76,7 +77,7 @@ namespace
 		s_dir = TheGlobalData->getPath_UserData().str();
 		s_dir += "gxdev/";
 		std::error_code ec;
-		std::filesystem::create_directories(s_dir, ec);
+		std::filesystem::create_directories(GX_Fs_Path(s_dir), ec);
 		const unsigned ownId = rts::ClientInstance::getInstanceId();
 		s_ownId = ownId;
 		s_ownPath = s_dir + "sync_" + std::to_string(ownId) + ".txt";

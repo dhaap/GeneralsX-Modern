@@ -23,6 +23,7 @@ D=build/linux64-deploy/_deps
 cp "$D/dxvk-src-generalsx/LICENSE" "$P/licenses/DXVK.txt" 2>/dev/null || cp ../generalsx-dxvk/LICENSE "$P/licenses/DXVK.txt"
 cp "$D/sdl3-src/LICENSE.txt" "$P/licenses/SDL3.txt"; cp "$D/sdl3_image-src/LICENSE.txt" "$P/licenses/SDL3_image.txt"
 cp "$D/gamespy-src/LICENSE" "$P/licenses/GameSpySDK.txt" 2>/dev/null || true
+cp Core/Libraries/Source/GXEffekseer/LICENSE-Effekseer.txt "$P/licenses/Effekseer-MIT.txt"   # GeneralsX @feature dhaap 27/12/2026 ModernEffekseer (statically linked)
 cat > "$P/licenses/SOURCE.txt" <<T
 Source code of this version: https://github.com/dhaap/GeneralsX-Modern, tag v$VERSION.
 The package also holds FFmpeg (LGPL) and the libraries it needs from Ubuntu 24.04; their sources are in the Ubuntu archive.

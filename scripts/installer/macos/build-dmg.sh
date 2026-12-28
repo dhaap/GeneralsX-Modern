@@ -51,6 +51,7 @@ for l in "$R"/lib/*.dylib; do   # licenses of the Homebrew libraries in the bund
     k="$(echo "$s" | cut -d/ -f5)"; mkdir -p "$R/licenses/$k"; find -L "/opt/homebrew/opt/$k" -maxdepth 1 -type f \( -iname 'LICEN*' -o -iname 'COPYING*' -o -iname 'NOTICE*' \) -exec cp {} "$R/licenses/$k/" \;
 done
 D="${DXVK_SOURCE:-build/macos-vulkan/_deps/dxvk-src-generalsx}"; [ -f "$D/LICENSE" ] || D=../generalsx-dxvk; cp "$D/LICENSE" "$R/licenses/DXVK.txt"
+cp Core/Libraries/Source/GXEffekseer/LICENSE-Effekseer.txt "$R/licenses/Effekseer-MIT.txt"   # GeneralsX @feature dhaap 27/12/2026 ModernEffekseer (statically linked)
 echo "Source code of this version: https://github.com/dhaap/GeneralsX-Modern, tag v$VERSION. EA has not endorsed and does not support this product." > "$R/licenses/SOURCE.txt"
 
 plutil -replace CFBundleName -string "$NAME" -replace CFBundleDisplayName -string "$NAME" "$APP/Contents/Info.plist" 2>/dev/null || true

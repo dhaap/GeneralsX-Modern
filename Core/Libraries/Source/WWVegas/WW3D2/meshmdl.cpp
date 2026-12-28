@@ -81,6 +81,8 @@ MeshModelClass::MeshModelClass() :
 	CurMatDesc(nullptr),
 	MatInfo(nullptr),
 	GapFiller(nullptr),
+	HasBeenInUse(false),	// GeneralsX @bugfix dhaap 27/12/2026 was left unset here (ModernMeshAO reads it)
+	ModernAOBaked(false),
 	StockPoly(nullptr),
 	StockChild(nullptr)
 {
@@ -100,6 +102,7 @@ MeshModelClass::MeshModelClass(const MeshModelClass & that) :
 	MatInfo(nullptr),
 	GapFiller(nullptr),
 	HasBeenInUse(false),
+	ModernAOBaked(that.ModernAOBaked),	// GeneralsX @feature dhaap 27/12/2026 ModernMeshAO: the colour array is copied too
 	StockPoly(nullptr),
 	StockChild(nullptr)
 {
@@ -133,6 +136,7 @@ MeshModelClass & MeshModelClass::operator = (const MeshModelClass & that)
 		TheDX8MeshRenderer.Unregister_Mesh_Type(this);
 
 		MeshGeometryClass::operator = (that);
+		ModernAOBaked = that.ModernAOBaked;	// GeneralsX @feature dhaap 27/12/2026 ModernMeshAO
 		REF_PTR_SET(StockPoly, that.StockPoly);
 		REF_PTR_SET(StockChild, that.StockChild);
 

@@ -227,6 +227,17 @@ Function PageGameLeave
 		MessageBox MB_ICONINFORMATION "$Hint"
 		Abort
 	${EndIf}
+	; The modern graphics run on Vulkan through the 32-bit loader that comes with the graphics driver. Say so before
+	; 3 GB are copied; the game itself offers the classic graphics on such a PC.
+	${If} ${RunningX64}
+		StrCpy $R0 "$WINDIR\SysWOW64\vulkan-1.dll"
+	${Else}
+		StrCpy $R0 "$SYSDIR\vulkan-1.dll"
+	${EndIf}
+	${IfNot} ${FileExists} "$R0"
+		MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "No Vulkan graphics driver was found on this PC.$\r$\n$\r$\nThe modern graphics need a graphics card with Vulkan 1.3 and a current driver from NVIDIA, AMD or Intel. Without it the game can only start with the classic graphics.$\r$\n$\r$\nInstall anyway?" IDOK +2
+		Abort
+	${EndIf}
 	${GetSize} "$Game" "/S=0M" $R1 $R2 $R3
 	StrCpy $R4 0
 	${If} $Base != ""
@@ -355,7 +366,17 @@ SectionEnd
 
 ; turns the modern graphics on once; lines the player already has are kept
 Function Options
-	StrCpy $R0 "$DOCUMENTS\Command and Conquer Generals Zero Hour Data"
+	; The game takes the folder name from the registry when the original installer wrote one (localised editions use
+	; their own name); without the same lookup here the options went to a folder the game never reads.
+	SetRegView 32
+	ReadRegStr $R1 HKCU "${EA}\Command and Conquer Generals Zero Hour" "UserDataLeafName"
+	${If} $R1 == ""
+		ReadRegStr $R1 HKLM "${EA}\Command and Conquer Generals Zero Hour" "UserDataLeafName"
+	${EndIf}
+	${If} $R1 == ""
+		StrCpy $R1 "Command and Conquer Generals Zero Hour Data"
+	${EndIf}
+	StrCpy $R0 "$DOCUMENTS\$R1"
 	CreateDirectory "$R0"
 	StrCpy $R6 "$R0\Options.ini"
 	InitPluginsDir
@@ -402,7 +423,10 @@ Function Language
 		!insertmacro Lang Korean korean
 		!insertmacro Lang Chinese chinese
 		!insertmacro Lang English english
-		WriteRegStr HKCU "${EA}\Command and Conquer Generals Zero Hour" "Language" "$R0"
+		; an empty value makes the game look in Data\Language and stop; without the value it uses English
+		${If} $R0 != ""
+			WriteRegStr HKCU "${EA}\Command and Conquer Generals Zero Hour" "Language" "$R0"
+		${EndIf}
 	${EndIf}
 FunctionEnd
 

@@ -48,6 +48,9 @@
 #endif
 
 #include "dx8wrapper.h"
+#ifdef _WIN32
+#include "WWLib/GXWinDiag.h"	// GeneralsX @feature dhaap 28/12/2026 Vulkan check before DXVK is loaded
+#endif
 #include "d3d9bridge.h"	// GeneralsX @feature dhaap 07/12/2026 D3D9 bridge (ModernHDR sRGB sampling)
 #include <stdlib.h>	// GeneralsX @perf dhaap 29/11/2026 abs() in Pillarbox_Setup (explicit for MSVC)
 #if defined(SAGE_USE_WEBGPU)
@@ -728,7 +731,34 @@ bool DX8Wrapper::Init(void * hwnd, bool lite)
 #endif
 		// GeneralsX @build BenderAI 10/02/2026 - Platform-specific DLL/SO/DYLIB loading (Phase 5: macOS)
 #ifdef _WIN32
-		D3D8Lib = LoadLibrary("D3D8.DLL");
+		{
+			// GeneralsX @bugfix dhaap 28/12/2026 The d3d8.dll next to the game is DXVK. It needs Vulkan 1.3, and when the
+			// 32-bit Vulkan loader or a capable driver is missing its Direct3DCreate8 dereferences a null pointer: the game
+			// closed without a word on such PCs. Check Vulkan first; without it offer the classic graphics through
+			// Windows' own Direct3D 8 (the modern passes switch themselves off there) instead of crashing.
+			bool classic = getenv("GX_CLASSIC_D3D") != nullptr;
+			const bool ownD3D8 = GXWinDiag::Game_Has_Own_D3D8();
+			if (!classic && ownD3D8 && getenv("GX_SKIP_VULKAN_CHECK") == nullptr && !GXWinDiag::Check_Vulkan())
+			{
+				if (!GXWinDiag::Ask_Classic_Graphics())
+					ExitProcess(1);
+				classic = true;
+			}
+			if (classic)
+			{
+				char systemD3D8[MAX_PATH];
+				GXWinDiag::System_D3D8_Path(systemD3D8, sizeof(systemD3D8));
+				fprintf(stderr, "[GX_DIAG] classic graphics: loading %s\n", systemD3D8);
+				D3D8Lib = LoadLibrary(systemD3D8);
+				GXWinDiag::Note("Direct3D", "Windows' own d3d8.dll (classic graphics)");
+			}
+			if (D3D8Lib == nullptr)
+			{
+				D3D8Lib = LoadLibrary("D3D8.DLL");
+				if (!classic)
+					GXWinDiag::Note("Direct3D", ownD3D8 ? "d3d8.dll next to the game (DXVK)" : "the system's d3d8.dll");
+			}
+		}
 #elif defined(__APPLE__)
 		fprintf(stderr, "DEBUG: DX8Wrapper::Init() - Loading libdxvk_d3d8.dylib (macOS)...\n");
 		D3D8Lib = LoadLibrary("libdxvk_d3d8.dylib");
@@ -2179,9 +2209,28 @@ void DX8Wrapper::Begin_Statistics()
 	FrameStatistics = DX8FrameStatistics();
 }
 
+// GeneralsX @perf dhaap 27/12/2026 running totals over every Begin/End_Statistics pair (a displayed frame can hold
+// several), read by the GX_DEV "stats" command
+static DX8FrameStatistics TotalStatistics;
+
 void DX8Wrapper::End_Statistics()
 {
 	LastFrameStatistics = FrameStatistics;
+	TotalStatistics.matrix_changes += FrameStatistics.matrix_changes;
+	TotalStatistics.material_changes += FrameStatistics.material_changes;
+	TotalStatistics.vertex_buffer_changes += FrameStatistics.vertex_buffer_changes;
+	TotalStatistics.index_buffer_changes += FrameStatistics.index_buffer_changes;
+	TotalStatistics.light_changes += FrameStatistics.light_changes;
+	TotalStatistics.texture_changes += FrameStatistics.texture_changes;
+	TotalStatistics.render_state_changes += FrameStatistics.render_state_changes;
+	TotalStatistics.texture_stage_state_changes += FrameStatistics.texture_stage_state_changes;
+	TotalStatistics.dx8_calls += FrameStatistics.dx8_calls;
+	TotalStatistics.draw_calls += FrameStatistics.draw_calls;
+}
+
+const DX8FrameStatistics& DX8Wrapper::Get_Total_Statistics()
+{
+	return TotalStatistics;
 }
 
 const DX8FrameStatistics& DX8Wrapper::Get_Last_Frame_Statistics()

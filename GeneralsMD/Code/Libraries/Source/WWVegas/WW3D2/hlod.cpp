@@ -44,6 +44,9 @@
 #include <WWLib/win.h>
 #include "WWMath/sphere.h"
 #include "boxrobj.h"
+#include "mesh.h"
+#include "meshmdl.h"
+#include <vector>
 
 
 /*
@@ -839,6 +842,31 @@ HLodClass::HLodClass(const HLodDefClass & def) :
 
 	Update_Sub_Object_Bits();
 	Update_Obj_Space_Bounding_Volumes();
+
+	// GeneralsX @feature dhaap 27/12/2026 ModernMeshAO: the first time a model is assembled its meshes get their
+	// per-vertex ambient occlusion, traced against the whole model in its rest pose (each LOD on its own)
+	if (MeshModelClass::Is_Modern_AO()) {
+		const int bone_count = Get_Num_Bones();
+		if (bone_count > 0 && bone_count < 1024) {
+			std::vector<Matrix3D> bone_tms(bone_count);
+			for (int b = 0; b < bone_count; b++) bone_tms[b] = Get_Bone_Transform(b);
+			for (int ilod = 0; ilod < LodCount; ilod++) {
+				std::vector<MeshModelClass *> models;
+				std::vector<int> bones;
+				for (int imodel = 0; imodel < Lod[ilod].Count(); imodel++) {
+					RenderObjClass * robj = Lod[ilod][imodel].Model;
+					if (robj == nullptr || robj->Class_ID() != RenderObjClass::CLASSID_MESH) continue;
+					MeshModelClass * model = ((MeshClass *)robj)->Peek_Model();
+					if (model == nullptr) continue;
+					models.push_back(model);
+					bones.push_back(Lod[ilod][imodel].BoneIndex);
+				}
+				if (!models.empty()) {
+					MeshModelClass::Modern_AO_Bake(models.data(), bones.data(), (int)models.size(), bone_tms.data(), bone_count, Get_Name());
+				}
+			}
+		}
+	}
 }
 
 
@@ -2108,6 +2136,31 @@ void HLodClass::Set_LOD_Level(int lod)
 			Lod[CurLod][i].Model->Notify_Added(Scene);
 		}
 	}
+}
+
+
+// GeneralsX @feature dhaap 27/12/2026 The game never ran the WW3D LOD optimizer (Prepare_LOD is commented out in
+// RTS3DScene::Visibility_Check) and no retail model has more than one LOD array. The rebuilt models
+// (scripts/tooling/models, kit.Model.export(far=...)) carry a far level: lowest detail first, each with the largest
+// share of the screen area (bounding sphere, Get_Screen_Size) it may be shown at. Pick the first level that is
+// allowed at the current size; 15 % hysteresis around a threshold keeps a unit near it from flickering.
+void HLodClass::Select_LOD_By_Screen_Size(CameraClass &camera)
+{
+	if (LodCount < 2) {
+		return;
+	}
+	const float area = Get_Screen_Size(camera);
+	int lod = 0;
+	while (lod < LodCount - 1 && Lod[lod].MaxScreenSize < area) {
+		lod++;
+	}
+	if (lod == CurLod + 1 && area < Lod[CurLod].MaxScreenSize * 1.15f) {
+		return;	// just above the limit of the current level: stay
+	}
+	if (lod == CurLod - 1 && area > Lod[lod].MaxScreenSize * 0.85f) {
+		return;	// just below the limit of the lower level: stay
+	}
+	Set_LOD_Level(lod);
 }
 
 

@@ -150,6 +150,12 @@ public:
 	// GeneralsX @feature dhaap 25/12/2026 ModernNuke: a nuclear FX list detonates (scale: 1 = the superweapon; shake: its View::CameraShakeType, -1 = none); TRUE = drawn
 	typedef Bool (*NukeHook)( const Coord3D *pos, Real scale, Int shake );
 	static NukeHook s_nukeHook;
+	// GeneralsX @feature dhaap 27/12/2026 ModernFireballs: a fuel-air bomb FX list (MOAB) detonates (scale: 1 = the MOAB); TRUE = drawn by W3DNukeFX, the list's particle systems and light are skipped
+	typedef Bool (*FuelAirHook)( const Coord3D *pos, Real scale );
+	static FuelAirHook s_fuelAirHook;
+	// GeneralsX @feature dhaap 27/12/2026 ModernCookOff: a vehicle died (logic time, before its death modules run); crushed: flattened, not blown up. Read-only, client effects only
+	typedef void (*VehicleDiedHook)( const Object *obj, Bool crushed );
+	static VehicleDiedHook s_vehicleDiedHook;
 	// GeneralsX @feature dhaap 22/12/2026 ModernBuildingDamage: client-only notice of damage dealt to a structure at a weapon's
 	// impact / detonation point (pos; the victim's centre for instant hits), from source (the launcher; may be null). Read-only.
 	typedef void (*StructureHitHook)( const Coord3D *pos, const Object *victim, const Object *source, Real damage, Int damageType, Real radius );

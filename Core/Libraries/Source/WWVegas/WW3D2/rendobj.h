@@ -444,6 +444,15 @@ public:
 	void							Set_Holes(const float *data, int count, const float *chips, int chipCount) { HoleData = data; HoleCount = count; ChipData = chips; ChipCount = chipCount; }
 	const float *					Get_Holes(int &count) const { count = HoleCount; return HoleData; }
 	const float *					Get_Chips(int &count) const { count = ChipCount; return ChipData; }
+	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: carved-away volume of the whole object (top level). texture: the
+	// carve density atlas (IDirect3DTexture8, slices side by side), params: 20 floats = object-local -> grid cell rows (3 x 4),
+	// tiles x / y / slices / noise scale, cells x / y / cell size / unused. Both are owned by the caller (W3DVoxelDestruction).
+	void							Set_Voxel_Cut(void *texture, const float *params) { VoxelTexture = texture; VoxelParams = params; }
+	void *							Get_Voxel_Cut(const float *&params) const { params = VoxelParams; return VoxelTexture; }
+	// GeneralsX @bugfix dhaap 28/12/2026 ModernVoxelDestruction: is this world position inside the carved-away volume of the object
+	// with these params? Set by W3DVoxelDestruction. For draws that cannot be clipped per pixel (sorted glass, fixed function passes):
+	// they are left out when their centre is gone, so no pane is left hanging in the air.
+	static bool						(*VoxelCarvedHook)(const float *params, const Vector3 &world);
 	// GeneralsX @feature dhaap 10/12/2026 ModernPropVariation: per-instance albedo multiplier of the whole object (set on the
 	// top-level object by W3DModelDraw, read by the MeshLit material program; 1,1,1 = unchanged)
 	void							Set_Variation_Tint(float r, float g, float b) { VariationTint[0] = r; VariationTint[1] = g; VariationTint[2] = b; }
@@ -546,6 +555,8 @@ protected:
 	int							HoleCount;
 	const float *				ChipData;
 	int							ChipCount;
+	void *						VoxelTexture = nullptr;			// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction (Set_Voxel_Cut)
+	const float *				VoxelParams = nullptr;
 	float						VariationTint[3] = { 1.0f, 1.0f, 1.0f };	// GeneralsX @feature dhaap 10/12/2026 ModernPropVariation (Set_Variation_Tint)
 	bool						PlayerUnit;						// GeneralsX @feature dhaap 09/12/2026 ModernReadability (Set_Player_Unit)
 	mutable SphereClass			CachedBoundingSphere;

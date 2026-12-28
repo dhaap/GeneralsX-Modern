@@ -324,6 +324,9 @@ EMPTY_DTOR(RayEffectFXNugget)
 // impact and vehicle death (tank shells, rocket/missile hits, infantry rockets) a radius 85 LightPulse, so the old 60
 // threshold drew a doughnut around every small hit. Radius >= 100 keeps howitzers, bombs, SCUD/Tomahawk-class
 // detonations and structure deaths; the ring is weaker for the smaller of those (strength grows with the radius).
+static Bool s_nukeDone = FALSE;	// GeneralsX @feature dhaap 25/12/2026 ModernNuke: the list being run is drawn by W3DNukeFX
+static Bool s_fuelAirDone = FALSE;	// GeneralsX @feature dhaap 27/12/2026 ModernFireballs: the list being run is a fuel-air bomb drawn by W3DNukeFX (its own particles and lights)
+
 static void addLightPulseShockwave(const Coord3D *pos, Real lightRadius)
 {
 	const Real MIN_LIGHT_RADIUS = 100.0f;
@@ -365,6 +368,8 @@ public:
 		if (TheGlobalData && !TheGlobalData->isExplosionDynamicLights())
 			return;
 
+		if (primary && s_fuelAirDone)
+			return;	// GeneralsX @feature dhaap 27/12/2026 see doFXPos
 		if (primary)
 		{
 			Real radius = m_radius;
@@ -387,6 +392,8 @@ public:
 		if (TheGlobalData && !TheGlobalData->isExplosionDynamicLights())
 			return;
 
+		if (primary && s_fuelAirDone)
+			return;	// GeneralsX @feature dhaap 27/12/2026 the fuel-air effect lights the ground itself: white flash, then the fire
 		if (primary)
 		{
 			RGBColor color = m_color;
@@ -431,7 +438,6 @@ private:
 EMPTY_DTOR(LightPulseFXNugget)
 
 //-------------------------------------------------------------------------------------------------
-static Bool s_nukeDone = FALSE;	// GeneralsX @feature dhaap 25/12/2026 ModernNuke: the list being run is drawn by W3DNukeFX
 
 class ViewShakeFXNugget : public FXNugget
 {
@@ -506,6 +512,8 @@ public:
 
 	virtual void doFXPos(const Coord3D *primary, const Matrix3D* /*primaryMtx*/, const Real /*primarySpeed*/, const Coord3D * /*secondary*/, const Real /*overrideRadius*/ ) const override
 	{
+		if (primary && s_fuelAirDone)
+			return;	// GeneralsX @feature dhaap 27/12/2026 burnt ground from W3DNukeFX, not a crater 250 across
 		if (primary)
 		{
 			Int scorch = m_scorch;
@@ -718,6 +726,8 @@ protected:
 		if (tmp && s_nukeDone && (strstr(m_name.str(), "Radiation") == nullptr || strstr(m_name.str(), "Initial") != nullptr)	// ("...Initial" only paints the ground yellow)
 			&& (strstr(m_name.str(), "Nuke") != nullptr || strncmp(m_name.str(), "Reforged", 8) == 0))
 			tmp = nullptr;
+		if (tmp && s_fuelAirDone)
+			tmp = nullptr;	// GeneralsX @feature dhaap 27/12/2026 fuel-air bomb: every sprite of the stock list (borrowed nuke stem, rings, flares) goes
 		if (tmp && s_fireballDone && isStockFireballSystem(tmp, m_name.str()))
 			tmp = nullptr;	// GeneralsX @feature dhaap 24/12/2026 ModernFireballs
 		// "BuggyMissileExplosion" is the round additive glow ball of nearly every shell and missile hit (it washes the ground out to
@@ -943,6 +953,8 @@ public:
 	{
 		if (!primary || !TheGlobalData || !TheGlobalData->m_shockwaveDistortion || TheGlobalData->m_headless)
 			return;
+		if (s_fuelAirDone)
+			return;	// GeneralsX @feature dhaap 27/12/2026 W3DNukeFX starts the pressure wave that goes with its dust wall
 
 		if (!TheSmudgeManager || !TheSmudgeManager->getHardwareSupport())
 			return;
@@ -1137,6 +1149,16 @@ Bool FXList::nuke(const Coord3D *pos) const
 	return GameClient::s_nukeHook(pos, scale, shake);
 }
 
+// GeneralsX @feature dhaap 27/12/2026 ModernFireballs: the MOAB is a fuel-air blast of its own (W3DNukeFX), not a bigger vehicle fireball
+Bool FXList::fuelAir(const Coord3D *pos) const
+{
+	if (pos == nullptr || GameClient::s_fuelAirHook == nullptr || TheGlobalData == nullptr || !TheGlobalData->isModernFireballs())
+		return FALSE;
+	if (strstr(m_gxName.str(), "MOAB") == nullptr || explosionScale() <= 0.0f)
+		return FALSE;
+	return GameClient::s_fuelAirHook(pos, 1.0f);
+}
+
 Bool FXList::fireball(const Coord3D *pos) const
 {
 	if (pos == nullptr || GameClient::s_fireballHook == nullptr || TheGlobalData == nullptr || !TheGlobalData->isModernFireballs())
@@ -1154,11 +1176,12 @@ void FXList::doFXPos(const Coord3D *primary, const Matrix3D* primaryMtx, const R
 		return;
 
 	s_heavyBurstDone = FALSE;	// GeneralsX @feature dhaap 24/12/2026 ModernProjectiles
-	const Bool outer = !s_fireballDone && !s_nukeDone;	// a list run from inside another (FXListAtBonePos) keeps the outer one's state
+	const Bool outer = !s_fireballDone && !s_nukeDone && !s_fuelAirDone;	// a list run from inside another (FXListAtBonePos) keeps the outer one's state
 	if (outer && primary)
 	{
 		s_nukeDone = nuke(primary);
-		s_fireballDone = !s_nukeDone && fireball(primary);
+		s_fuelAirDone = !s_nukeDone && fuelAir(primary);
+		s_fireballDone = !s_nukeDone && !s_fuelAirDone && fireball(primary);
 	}
 	for (FXNuggetList::const_iterator it = m_nuggets.begin(); it != m_nuggets.end(); ++it)
 	{
@@ -1166,7 +1189,7 @@ void FXList::doFXPos(const Coord3D *primary, const Matrix3D* primaryMtx, const R
 	}
 	s_heavyBurstDone = FALSE;
 	if (outer)
-		s_fireballDone = s_nukeDone = FALSE;
+		s_fireballDone = s_nukeDone = s_fuelAirDone = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1177,11 +1200,12 @@ void FXList::doFXObj(const Object* primary, const Object* secondary) const
 	if (primary && primary->getShroudedStatus(playerIndex) > OBJECTSHROUD_PARTIAL_CLEAR)
 		return;	//the primary object is fogged or shrouded so don't bother with the effect.
 
-	const Bool outer = !s_fireballDone && !s_nukeDone;	// GeneralsX @feature dhaap 24/12/2026 ModernFireballs
+	const Bool outer = !s_fireballDone && !s_nukeDone && !s_fuelAirDone;	// GeneralsX @feature dhaap 24/12/2026 ModernFireballs
 	if (outer && primary)
 	{
 		s_nukeDone = nuke(primary->getPosition());
-		s_fireballDone = !s_nukeDone && fireball(primary->getPosition());
+		s_fuelAirDone = !s_nukeDone && fuelAir(primary->getPosition());
+		s_fireballDone = !s_nukeDone && !s_fuelAirDone && fireball(primary->getPosition());
 	}
 	for (FXNuggetList::const_iterator it = m_nuggets.begin(); it != m_nuggets.end(); ++it)
 	{
@@ -1190,7 +1214,7 @@ void FXList::doFXObj(const Object* primary, const Object* secondary) const
 		(*it)->doFXObj(primary, secondary);
 	}
 	if (outer)
-		s_fireballDone = s_nukeDone = FALSE;
+		s_fireballDone = s_nukeDone = s_fuelAirDone = FALSE;
 }
 
 

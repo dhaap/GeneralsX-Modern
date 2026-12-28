@@ -47,6 +47,7 @@
 #include "GameLogic/Module/ToppleUpdate.h"
 #include "GameLogic/TerrainLogic.h"
 #include "WWMath/wwmath.h"
+#include "GameClient/GameClient.h"	// GeneralsX @feature dhaap 28/12/2026 s_structureHitHook
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -436,6 +437,10 @@ void NeutronMissileSlowDeathBehavior::doBlast( const BlastInfo *blastInfo )
 
 				// do damage
 				other->attemptDamage( &damageInfo );
+				// GeneralsX @feature dhaap 28/12/2026 ModernBuildingDamage: the nuclear blast marks the buildings it reaches
+				// (client visuals only, as in Weapon.cpp: reads, never changes logic state or the logic RNG)
+				if (GameClient::s_structureHitHook != nullptr && other->isKindOf(KINDOF_STRUCTURE))
+					GameClient::s_structureHitHook(missilePos, other, nullptr, damageInfo.in.m_amount, (Int)damageInfo.in.m_damageType, blastInfo->outerRadius);
 
 				// place a scorch mark if we haven't already
 				if( m_scorchPlaced == FALSE )

@@ -1042,8 +1042,10 @@ void ShaderClass::Apply()
 	// NPATCHES
 	// GeneralsX @bugfix dhaap 27/11/2026 N-patches are not implemented by DXVK; setting D3DRS_PATCHSEGMENTS
 	// only floods the d3d9 log with "Unimplemented render state" warnings (millions per session).
+	// GeneralsX @bugfix dhaap 28/12/2026 The Windows build runs on DXVK too: ask the device instead of the platform
+	// (the warnings grew GeneralsXZH_d3d8.log by 50 MB an hour).
 #ifdef _WIN32
-	if (diff&ShaderClass::MASK_NPATCHENABLE) {
+	if ((diff&ShaderClass::MASK_NPATCHENABLE) && DX8Wrapper::Get_Current_Caps()->Support_NPatches()) {
 		float level=1.0f;
 		if (Get_NPatch_Enable()) level=float(WW3D::Get_NPatches_Level());
 		DX8Wrapper::Set_DX8_Render_State(D3DRS_PATCHSEGMENTS,std::bit_cast<DWORD>(level));

@@ -25,6 +25,9 @@ for g in "ZeroHour GeneralsMD/GeneralsXZH.exe" "Generals Generals/GeneralsX.exe"
     [ -f "$B/$exe" ] || { echo "not built, left out: $exe"; continue; }
     mkdir -p "$OUT/$dir"
     cp "$B/$exe" "$DXVK/d3d8.dll" "$DXVK/d3d9.dll" resources/dxvk/dxvk.conf "$B/generalsx.big" "$OUT/$dir/"
+    # GeneralsX @tooling dhaap 28/12/2026 The debug file of this exact executable: without it the addresses in a player's
+    # crash report (scripts/tooling/gx_win_symbolize.sh) cannot be resolved. Kept beside the package, never shipped.
+    if [ -f "$B/$exe.debug" ]; then mkdir -p "$OUT-symbols"; cp "$B/$exe.debug" "$OUT-symbols/"; fi
 done
 
 cp LICENSE.md "$OUT/licenses/GeneralsX-GPL3-with-EA-terms.md"
@@ -32,6 +35,7 @@ cp "$DXVK_SRC/LICENSE" "$OUT/licenses/DXVK-zlib.txt"
 cp "$B/_deps/gamemath-src/LICENSE"* "$OUT/licenses/" 2>/dev/null && mv "$OUT"/licenses/LICENSE* "$OUT/licenses/GameMath.txt" || true
 cp "$B/_deps/gamespy-src/LICENSE" "$OUT/licenses/GameSpySDK-BSD3.txt"
 cp ../generalsx-dxvk/subprojects/libdisplay-info/LICENSE "$OUT/licenses/libdisplay-info-MIT.txt"
+cp Core/Libraries/Source/GXEffekseer/LICENSE-Effekseer.txt "$OUT/licenses/Effekseer-MIT.txt"   # GeneralsX @feature dhaap 27/12/2026 ModernEffekseer (statically linked)
 cat > "$OUT/licenses/SOURCES.txt" <<T
 GeneralsX is GPLv3 with additional terms from Electronic Arts. The complete corresponding source must be offered with
 every copy of these binaries:

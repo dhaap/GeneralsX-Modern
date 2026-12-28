@@ -161,7 +161,10 @@ namespace
 		MESHLIT_MAX_CHIPS			= 24,
 		MESHLIT_PS_HOLE_SETS		= MESHLIT_PS_CHIPS + 24,	// c151-c158 the holes in the same 4-wide layout (early reject)
 		MESHLIT_PS_SHROUD			= MESHLIT_PS_HOLE_SETS + 9,	// c160-c164 fog of war (ShroudObject.hlsli); c160.x = 0: off
-		MESHLIT_SAMPLER_SHROUD	= 5,								// s5     shroud texture
+		MESHLIT_SAMPLER_SHROUD	= 5,
+		// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction (MeshLitMatCommon.hlsli HOLE_CUT)
+		MESHLIT_PS_VOXEL			= MESHLIT_PS_SHROUD + 6,	// c166-c168 world -> grid cell rows, c169 tiles x / y / slices / noise, c170 cells x / y, cell size, 1 = on
+		MESHLIT_SAMPLER_VOXEL	= 6,								// s6     carve density atlas								// s5     shroud texture
 	};
 	// GeneralsX @feature dhaap 07/12/2026 ModernSpecularAA tuning (Kaplanyan & Hoffman 2016: sigma^2 = 0.25 -> scale 2 sigma^2 = 0.5, kappa = 0.18)
 	const float MESHLIT_SPEC_AA_SCALE	= 0.5f;
@@ -265,6 +268,7 @@ static ShaderProgramClass*					_MeshLitHDRPrograms[MESHLIT_HDR_VARIANTS] = {};
 // ShaderProgramClass::Is_GBuffer(): index = (hdr ? 6 : 0) + the HDR index above
 enum { MESHLIT_GBUF_VARIANTS = 12 };
 static ShaderProgramClass*					_MeshLitGBufPrograms[MESHLIT_GBUF_VARIANTS] = {};
+static ShaderProgramClass*					_MeshLitVoxPrograms[8] = {};	// GeneralsX @bugfix dhaap 28/12/2026 MeshLitVox* [gbuf * 4 + hdr * 2 + shadow]
 
 // GeneralsX @feature dhaap 24/12/2026 ModernWallBreach: MeshLitMat twins that clip the wall inside holes [gbuf * 4 + hdr * 2 + shadow]
 static ShaderProgramClass*					_MeshLitCutPrograms[8] = {};
@@ -272,7 +276,7 @@ static ShaderProgramClass*					_MeshLitCutPrograms[8] = {};
 static bool MeshLit_Is_HDR_Program(ShaderProgramClass* p)
 {
 	for (int i = 0; i < 8; ++i) {
-		if (p == _MeshLitCutPrograms[i]) return true;
+		if (p == _MeshLitCutPrograms[i] || p == _MeshLitVoxPrograms[i]) return true;	// (all of both sets count as bound MeshLit programs)
 	}
 	for (int i = 0; i < MESHLIT_HDR_VARIANTS; ++i) {
 		if (p == _MeshLitHDRPrograms[i]) return true;
@@ -289,6 +293,12 @@ static bool MeshLit_Is_Bound()
 	return p != nullptr && (p == _MeshLitProgram || p == _MeshLitShadowProgram ||
 		p == _MeshLitNrmProgram || p == _MeshLitNrmShadowProgram ||
 		p == _MeshLitMatProgram || p == _MeshLitMatShadowProgram || MeshLit_Is_HDR_Program(p));
+}
+
+static float _MeshLitMeshAO = 0.0f;	// GeneralsX @feature dhaap 27/12/2026 ModernMeshAO
+void DX8MeshRendererClass::Set_Mesh_AO(float strength)
+{
+	_MeshLitMeshAO = (strength < 0.0f) ? 0.0f : ((strength > 1.0f) ? 1.0f : strength);
 }
 
 void DX8MeshRendererClass::Set_Normal_Maps(bool onoff)
@@ -561,6 +571,10 @@ static const float *							_MeshLitHoles = nullptr;	// GeneralsX @feature dhaap 
 static int										_MeshLitHoleCount = 0;
 static const float *							_MeshLitChips = nullptr;
 static int										_MeshLitChipCount = 0;
+static void *									_MeshLitVoxelTex = nullptr;	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: top-level object's carve atlas + 20 floats
+static const float *							_MeshLitVoxelParams = nullptr;
+static bool										_MeshLitVoxelBound = false;
+static bool										_MeshLitTwoSided = false;	// the draw in hand shows its back faces as the inner side of the walls (cut program + carved object)
 static float									_MeshLitVariation[3] = { 1.0f, 1.0f, 1.0f };	// GeneralsX @feature dhaap 10/12/2026 ModernPropVariation: top-level object's albedo multiplier
 static bool										_MeshLitPlayerUnit = true;	// GeneralsX @feature dhaap 09/12/2026 ModernReadability: top-level object owned by a playable side
 
@@ -577,6 +591,10 @@ static bool										_MeshLitShrouded = false;		// the mesh being drawn takes th
 
 static void MeshLit_Unbind_Sidecar()
 {
+	if (_MeshLitVoxelBound) {	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction
+		DX8Wrapper::Set_DX8_Texture(MESHLIT_SAMPLER_VOXEL, nullptr);
+		_MeshLitVoxelBound = false;
+	}
 	if (_MeshLitShroudBound) {
 		DX8Wrapper::Set_DX8_Texture(MESHLIT_SAMPLER_SHROUD, nullptr);
 		_MeshLitShroudBound = false;
@@ -734,7 +752,8 @@ static MeshLitTwoPassKind MeshLit_Marked_Two_Pass(const MeshClass* mesh)
 	int holes = 0, chips = 0;
 	top->Get_Holes(holes);
 	top->Get_Chips(chips);
-	if (holes + chips == 0) return MESHLIT_TWO_PASS_NONE;
+	const float *vox = nullptr;
+	if (holes + chips == 0 && top->Get_Voxel_Cut(vox) == nullptr) return MESHLIT_TWO_PASS_NONE;	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction
 	return (MeshLitTwoPassKind)MeshLit_Two_Pass_Kind(((MeshClass*)mesh)->Peek_Model());
 }
 
@@ -832,10 +851,11 @@ static bool MeshLit_Begin(VertexMaterialClass* vmaterial, const ShaderClass& sha
 			program = _MeshLitGBufPrograms[gidx];
 		}
 	}
+	bool cutProgram = false;
 	// GeneralsX @feature dhaap 24/12/2026 ModernWallBreach: only an object with a cut hole (scorch + 2) pays for the clip
-	if (material && _MeshLitHoles != nullptr) {
-		bool cut = false;
-		for (int h = 0; h < _MeshLitHoleCount; ++h) cut = cut || _MeshLitHoles[h * 8 + 7] > 1.5f;
+	if (material && (_MeshLitHoles != nullptr || _MeshLitVoxelTex != nullptr)) {
+		bool cut = _MeshLitVoxelTex != nullptr;	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: the carved volume is clipped by the same twins
+		for (int h = 0; _MeshLitHoles != nullptr && h < _MeshLitHoleCount; ++h) cut = cut || _MeshLitHoles[h * 8 + 7] > 1.5f;
 		if (cut) {
 			const bool hdr = MeshLit_Is_HDR_Program(program), gbuf = ShaderProgramClass::Is_GBuffer();
 			const int c = (gbuf ? 4 : 0) + (hdr ? 2 : 0) + (sunShadows ? 1 : 0);
@@ -851,10 +871,46 @@ static bool MeshLit_Begin(VertexMaterialClass* vmaterial, const ShaderClass& sha
 					if (hdr) _MeshLitCutPrograms[c]->Set_SRGB_Mask(1u << 0);
 				}
 			}
-			if (_MeshLitCutPrograms[c] != nullptr && !_MeshLitCutPrograms[c]->Has_Failed()) program = _MeshLitCutPrograms[c];
+			if (_MeshLitCutPrograms[c] != nullptr && !_MeshLitCutPrograms[c]->Has_Failed()) {
+				program = _MeshLitCutPrograms[c];
+				cutProgram = true;
+			}
+		}
+	}
+	_MeshLitTwoSided = cutProgram && _MeshLitVoxelTex != nullptr && _MeshLitVoxelParams != nullptr;
+	// GeneralsX @bugfix dhaap 28/12/2026 ModernVoxelDestruction: the plain program's clip twin for team-colour panels of a carved building
+	bool plainVox = false;
+	if (!material && !detail && _MeshLitVoxelTex != nullptr && _MeshLitVoxelParams != nullptr) {
+		const bool hdr = ShaderProgramClass::Is_HDR_Linear(), gbuf = ShaderProgramClass::Is_GBuffer();
+		const int c = (gbuf ? 4 : 0) + (hdr ? 2 : 0) + (sunShadows ? 1 : 0);
+		if (_MeshLitVoxPrograms[c] == nullptr) {
+			static const char* const names[8] = { "MeshLitVox", "MeshLitVoxShadow", "MeshLitVoxHDR", "MeshLitVoxShadowHDR",
+				"MeshLitVoxGBuf", "MeshLitVoxShadowGBuf", "MeshLitVoxHDRGBuf", "MeshLitVoxShadowHDRGBuf" };
+			static const DWORD* const pss[8] = { W3DShaderBytecode::MeshLitVoxPS, W3DShaderBytecode::MeshLitVoxShadowPS,
+				W3DShaderBytecode::MeshLitVoxHDRPS, W3DShaderBytecode::MeshLitVoxShadowHDRPS, W3DShaderBytecode::MeshLitVoxGBufPS,
+				W3DShaderBytecode::MeshLitVoxShadowGBufPS, W3DShaderBytecode::MeshLitVoxHDRGBufPS, W3DShaderBytecode::MeshLitVoxShadowHDRGBufPS };
+			_MeshLitVoxPrograms[c] = ShaderProgramClass::Create(names[c], W3DShaderBytecode::MeshLitVS, pss[c]);
+			if (_MeshLitVoxPrograms[c] != nullptr) {
+				_MeshLitVoxPrograms[c]->Set_GBuffer_Writer(gbuf);
+				if (hdr) _MeshLitVoxPrograms[c]->Set_SRGB_Mask(1u << 0);
+			}
+		}
+		if (_MeshLitVoxPrograms[c] != nullptr && !_MeshLitVoxPrograms[c]->Has_Failed()) {
+			program = _MeshLitVoxPrograms[c];
+			plainVox = true;
 		}
 	}
 	if (!DX8Wrapper::Set_Program(program)) return false;
+	if (plainVox) {
+		DX8Wrapper::Set_DX8_Texture(MESHLIT_SAMPLER_VOXEL, (IDirect3DBaseTexture8*)_MeshLitVoxelTex);
+		DX8Wrapper::Set_DX8_Texture_Stage_State(MESHLIT_SAMPLER_VOXEL, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP);
+		DX8Wrapper::Set_DX8_Texture_Stage_State(MESHLIT_SAMPLER_VOXEL, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
+		DX8Wrapper::Set_DX8_Texture_Stage_State(MESHLIT_SAMPLER_VOXEL, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+		DX8Wrapper::Set_DX8_Texture_Stage_State(MESHLIT_SAMPLER_VOXEL, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+		DX8Wrapper::Set_DX8_Texture_Stage_State(MESHLIT_SAMPLER_VOXEL, D3DTSS_MIPFILTER, D3DTEXF_NONE);
+		_MeshLitVoxelBound = true;
+		DX8Wrapper::Set_PS_Constants(MESHLIT_PS_VOXEL, (const Vector4*)_MeshLitVoxelParams, 5);
+	}
 	bool sidecar = false;
 	if (detail && _MeshLitNormalMaps && _MeshLitCategorySidecar != nullptr) {
 		// Loads on first use like any texture; until it is ready the procedural bump is used.
@@ -1014,7 +1070,8 @@ static bool MeshLit_Begin(VertexMaterialClass* vmaterial, const ShaderClass& sha
 	const float fog_range = fog_end - fog_start;
 	const float fog_scale = (fabsf(fog_range) > 1e-6f) ? 1.0f / fog_range : 0.0f;
 	const Vector4 fog_params(fog_start, fog_end, fog_scale, fog_on ? 1.0f : 0.0f);
-	const Vector4 fog_mode(DX8Wrapper::Get_DX8_Render_State(D3DRS_RANGEFOGENABLE) ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+	// GeneralsX @feature dhaap 27/12/2026 ModernMeshAO: y = strength of the baked occlusion, only when the vertex buffer carries it (second colour)
+	const Vector4 fog_mode(DX8Wrapper::Get_DX8_Render_State(D3DRS_RANGEFOGENABLE) ? 1.0f : 0.0f, ((fvf & D3DFVF_SPECULAR) != 0) ? _MeshLitMeshAO : 0.0f, 0.0f, 0.0f);
 
 	DX8Wrapper::Set_VS_Matrix(SM3_VS_WORLD, world);
 	DX8Wrapper::Set_VS_Matrix(MESHLIT_VS_WORLD_VIEW, world_view);
@@ -1202,6 +1259,27 @@ static bool MeshLit_Begin(VertexMaterialClass* vmaterial, const ShaderClass& sha
 				packSets(_MeshLitHoles, 8, n, MESHLIT_MAX_HOLES / 4, hg);
 				DX8Wrapper::Set_PS_Constants(MESHLIT_PS_HOLE_SETS, hg, MESHLIT_MAX_HOLES);
 			}
+		}
+		// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction (c170.w = 0: nothing carved)
+		if (_MeshLitVoxelTex != nullptr && _MeshLitVoxelParams != nullptr) {
+			DX8Wrapper::Set_DX8_Texture(MESHLIT_SAMPLER_VOXEL, (IDirect3DBaseTexture8*)_MeshLitVoxelTex);
+			if (!_MeshLitVoxelBound) {
+				DX8Wrapper::Set_DX8_Texture_Stage_State(MESHLIT_SAMPLER_VOXEL, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP);
+				DX8Wrapper::Set_DX8_Texture_Stage_State(MESHLIT_SAMPLER_VOXEL, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
+				DX8Wrapper::Set_DX8_Texture_Stage_State(MESHLIT_SAMPLER_VOXEL, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+				DX8Wrapper::Set_DX8_Texture_Stage_State(MESHLIT_SAMPLER_VOXEL, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+				DX8Wrapper::Set_DX8_Texture_Stage_State(MESHLIT_SAMPLER_VOXEL, D3DTSS_MIPFILTER, D3DTEXF_NONE);
+				_MeshLitVoxelBound = true;
+			}
+			// c170.w: the sign VFACE has on front faces (D3D calls clockwise the front; the meshes are counter-clockwise unless mirrored)
+			Vector4 vox[5];
+			memcpy(vox, _MeshLitVoxelParams, sizeof(vox));
+			vox[4].W = ShaderClass::Is_Backface_Culling_Inverted() ? 1.0f : -1.0f;
+if (shader.Get_Cull_Mode() == ShaderClass::CULL_MODE_DISABLE) vox[4].W *= 2.0f;	// drawn two-sided anyway (fences, flags): no inner side
+			DX8Wrapper::Set_PS_Constants(MESHLIT_PS_VOXEL, vox, 5);
+		} else {
+			const Vector4 off[5] = { Vector4(0, 0, 0, 0), Vector4(0, 0, 0, 0), Vector4(0, 0, 0, 0), Vector4(1, 1, 1, 0), Vector4(1, 1, 1, 0) };
+			DX8Wrapper::Set_PS_Constants(MESHLIT_PS_VOXEL, off, 5);
 		}
 	}
 	if (sunShadows) {
@@ -3185,6 +3263,26 @@ void DX8TextureCategoryClass::Render()
 		// GeneralsX @feature dhaap 27/11/2026 per-mesh SM3 per-pixel lighting decision. Only the plain immediate
 		// draw below qualifies: a light environment, a single pass, no procedural material passes, no alpha/material
 		// override and not sorted. Anything else is drawn with fixed function exactly as before.
+		// GeneralsX @bugfix dhaap 28/12/2026 ModernVoxelDestruction: blended overlays of a carved building (damage decal planes,
+		// glass) are not clipped by the cut programs' rules for walls: the carve shading painted the China Bunker's roof decal
+		// plane into a white sheet. They keep their own program, and are left out where the building under them is gone.
+		bool voxelBlended = false, voxelGone = false;
+		// The same for untextured team-colour panels (HOUSECOLOR meshes): they are lit by the plain program, which has no
+		// clip. That was the bright sheet: the bunker's roof panel in the neutral team's white, alone in the air.
+		// Single-pass meshes only: the wall pass of a two-pass wall (reflecting windows under an alpha-blended wall texture)
+		// is blended too, and that one is the wall itself and must be carved.
+		if (!shadowDepthPass && mesh->Peek_Model()->Get_Pass_Count() == 1 &&
+			// (blended walls that write depth are walls: only overlays that do not are left alone; untextured team-colour
+			// panels are clipped per pixel by the MeshLitVox* twins)
+			theShader.Get_Dst_Blend_Func() != ShaderClass::DSTBLEND_ZERO && theShader.Get_Depth_Mask() == ShaderClass::DEPTH_WRITE_DISABLE) {
+			const RenderObjClass* blendTop = mesh;
+			while (blendTop->Get_Container() != nullptr) blendTop = blendTop->Get_Container();
+			const float* blendVox = nullptr;
+			if (blendTop->Get_Voxel_Cut(blendVox) != nullptr && blendVox != nullptr) {
+				voxelBlended = true;
+				voxelGone = RenderObjClass::VoxelCarvedHook != nullptr && RenderObjClass::VoxelCarvedHook(blendVox, mesh->Get_Bounding_Sphere().Center);
+			}
+		}
 		bool meshLitDraw = false;
 		const MeshLitTwoPassKind twoPass = (!shadowDepthPass && MeshLit_Enabled() && _MeshLitMaterials && mesh->Peek_Model()->Get_Pass_Count() == 2 &&
 			_MeshLitMaterialPassMeshes.find(mesh) == _MeshLitMaterialPassMeshes.end()) ?
@@ -3217,6 +3315,8 @@ void DX8TextureCategoryClass::Render()
 					// GeneralsX @feature dhaap 10/12/2026 ModernPropVariation: per-instance tint lives on the top-level object too
 					_MeshLitChips = top->Get_Chips(_MeshLitChipCount);
 					_MeshLitHoles = top->Get_Holes(_MeshLitHoleCount);	// GeneralsX @feature dhaap 22/12/2026 ModernBuildingDamage
+					_MeshLitVoxelTex = top->Get_Voxel_Cut(_MeshLitVoxelParams);	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction
+					if (voxelBlended) { _MeshLitVoxelTex = nullptr; _MeshLitVoxelParams = nullptr; }
 					const float *vt = top->Get_Variation_Tint();
 					_MeshLitVariation[0] = vt[0]; _MeshLitVariation[1] = vt[1]; _MeshLitVariation[2] = vt[2];
 				}
@@ -3225,6 +3325,12 @@ void DX8TextureCategoryClass::Render()
 					const RenderObjClass* top = mesh;
 					while (top->Get_Container() != nullptr) top = top->Get_Container();
 					_MeshLitPlayerUnit = top->Is_Player_Unit();
+				}
+				if (!_MeshLitCategoryMaterial) {	// GeneralsX @bugfix dhaap 28/12/2026 plain program: the clip twin needs the carve too
+					const RenderObjClass* voxTop = mesh;
+					while (voxTop->Get_Container() != nullptr) voxTop = voxTop->Get_Container();
+					_MeshLitVoxelTex = voxTop->Get_Voxel_Cut(_MeshLitVoxelParams);
+					if (voxelBlended) { _MeshLitVoxelTex = nullptr; _MeshLitVoxelParams = nullptr; }
 				}
 				_MeshLitMarkedWall = markedCategory;
 				meshLitDraw = MeshLit_Begin(vmaterial, markedCategory ? markedShader : theShader, fvf, &meshLitProjectionValid, &meshLitProjection);
@@ -3236,9 +3342,11 @@ void DX8TextureCategoryClass::Render()
 				while (t->Get_Container() != nullptr) t = t->Get_Container();
 				int hc = 0;
 				if (t->Get_Holes(hc) == nullptr || hc == 0) t->Get_Chips(hc);
+				const float* dbgVox = nullptr;
+				if (hc == 0 && t->Get_Voxel_Cut(dbgVox) != nullptr) hc = 1;	// GeneralsX @feature dhaap 28/12/2026 carved objects too
 				static std::unordered_set<std::string> s_seen;
 				if (hc > 0 && s_seen.insert(std::string(mesh->Get_Name()) + "/" + (Peek_Texture(0) ? Peek_Texture(0)->Get_Texture_Name().str() : "-")).second)
-					fprintf(stderr, "[HOLEPATH%s] %s lit %d cat %d mat %d passes %d sort %d lenv %d tex %s\n", (meshLitDraw && _MeshLitCategoryMaterial) ? "-OK" : "", mesh->Get_Name(), (int)meshLitDraw,
+					fprintf(stderr, "[HOLEPATH%s] %s pass %d two %d lit %d cat %d mat %d passes %d sort %d lenv %d tex %s\n", (meshLitDraw && _MeshLitCategoryMaterial) ? "-OK" : "", mesh->Get_Name(), (int)pass, (int)twoPass, (int)meshLitDraw,
 						(int)meshLitCategory, (int)_MeshLitCategoryMaterial, mesh->Peek_Model()->Get_Pass_Count(),
 						mesh->Peek_Model()->Get_Flag(MeshGeometryClass::SORT) != 0, lenv != nullptr, Peek_Texture(0) ? Peek_Texture(0)->Get_Texture_Name().str() : "-");
 			}
@@ -3250,28 +3358,53 @@ void DX8TextureCategoryClass::Render()
 			}
 		}
 
-		if (shadowDepthPass) {
+		if (voxelGone) {
+			// nothing: the wall or roof this overlay lay on is carved away
+		} else if (shadowDepthPass) {
 			// GeneralsX @feature dhaap 27/11/2026 sun shadow map caster draw (nothing else in the depth pass)
 			// GeneralsX @bugfix dhaap 09/12/2026 spinning rotors cast no sun shadow: a blade / prop disc frozen in the
 			// shadow map drew a hard straight line (or bar) on the ground under helicopters
 			if (shadowCasterCategory && !(SunShadowMapClass::Is_Sun_Depth_Pass() && Is_Rotor_Mesh(mesh))) {
 				Matrix4x4 world;
 				DX8Wrapper::Get_Transform(D3DTS_WORLD, world);
-				if (SunShadowMapClass::Begin_Caster(world, shadowCasterAlphaTest, 96.0f / 255.0f)) {
+				// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: the carved volume of the whole object clips its casters
+				const RenderObjClass* casterTop = mesh;
+				while (casterTop->Get_Container() != nullptr) casterTop = casterTop->Get_Container();
+				const float* voxParams = nullptr;
+				void* voxTex = casterTop->Get_Voxel_Cut(voxParams);
+				if (SunShadowMapClass::Begin_Caster(world, shadowCasterAlphaTest, 96.0f / 255.0f, voxTex, voxParams)) {
 					renderer->Render(mesh->Get_Base_Vertex_Offset());
 				}
 			}
 		} else if (meshLitDraw) {
 			if (markedCategory) DX8Wrapper::Set_Shader(markedShader);
+			// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: a carved building is drawn two-sided; the cut program
+			// shades the back faces as the inner side of its walls (VFACE), so an opening never shows the terrain behind the house
+			const bool twoSided = _MeshLitTwoSided;
+			unsigned cullWas = D3DCULL_CW;
+			if (twoSided) {
+				DX8Wrapper::Apply_Render_State_Changes();
+				cullWas = DX8Wrapper::Get_DX8_Render_State(D3DRS_CULLMODE);
+				DX8Wrapper::Set_DX8_Render_State(D3DRS_CULLMODE, D3DCULL_NONE);
+			}
 			renderer->Render(mesh->Get_Base_Vertex_Offset());
+			if (twoSided) DX8Wrapper::Set_DX8_Render_State(D3DRS_CULLMODE, cullWas);
 			if (markedCategory) DX8Wrapper::Set_Shader(theShader);
 			if (_MeshLitShrouded) _MeshLitShroudDrawn.insert(std::make_pair((const MeshClass*)mesh, markedCategory ? (const DX8PolygonRendererClass*)nullptr : renderer));
 		} else if (twoPass == MESHLIT_TWO_PASS_REFLECTION && pass == 0 && lenv != nullptr && mesh->Get_Alpha_Override() == 1.0f) {
 			// GeneralsX @feature dhaap 24/12/2026 ModernBuildingDamage: replaced by the program's own reflections in pass 1
 		} else if (twoPass == MESHLIT_TWO_PASS_LIGHT && pass == 1) {
-			DX8Wrapper::Set_DX8_Render_State(D3DRS_ZBIAS, 2);
-			renderer->Render(mesh->Get_Base_Vertex_Offset());
-			DX8Wrapper::Set_DX8_Render_State(D3DRS_ZBIAS, 0);
+			// GeneralsX @bugfix dhaap 28/12/2026 ModernVoxelDestruction: the additive pass (roof gloss, lit windows) is fixed
+			// function and cannot be clipped: over a carved-away wall or roof it showed alone, as a bright flat sheet in the air
+			// (China Bunker roof). A carved building goes without it: its lights are out.
+			const RenderObjClass* lightTop = mesh;
+			while (lightTop->Get_Container() != nullptr) lightTop = lightTop->Get_Container();
+			const float* lightVox = nullptr;
+			if (lightTop->Get_Voxel_Cut(lightVox) == nullptr) {
+				DX8Wrapper::Set_DX8_Render_State(D3DRS_ZBIAS, 2);
+				renderer->Render(mesh->Get_Base_Vertex_Offset());
+				DX8Wrapper::Set_DX8_Render_State(D3DRS_ZBIAS, 0);
+			}
 		} else if ((!!mesh->Peek_Model()->Get_Flag(MeshGeometryClass::SORT)) && WW3D::Is_Sorting_Enabled()) {
 			renderer->Render_Sorted(mesh->Get_Base_Vertex_Offset(),mesh->Get_Bounding_Sphere());
 		} else {

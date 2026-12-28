@@ -87,7 +87,8 @@ public:
 
 	// Caster draw: binds the depth program and uploads LightViewProj * world (VS c0-3) and the alpha test
 	// (PS c16). False if the program is unusable (the caller skips the draw).
-	static bool Begin_Caster(const Matrix4x4& world, bool alpha_test, float alpha_ref);
+	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: voxel_tex / voxel_params (RenderObjClass::Get_Voxel_Cut) clip the carved volume
+	static bool Begin_Caster(const Matrix4x4& world, bool alpha_test, float alpha_ref, void* voxel_tex = nullptr, const float* voxel_params = nullptr);
 	// Batched trees with vs_1_1 sway (W3DTreeBuffer): TreeShadowDepth program, world-space vertices,
 	// sway[0..count) uploaded to VS c8+ like Trees.nvv (sway[0] = no sway), alpha-tested.
 	static bool Begin_Tree_Caster(const Vector4* sway, int count, float alpha_ref,
@@ -151,6 +152,8 @@ private:
 	static D3DVIEWPORT8					SavedViewport;
 	static DWORD							SavedStates[4];
 	static ShaderProgramClass*			DepthProgram;
+	static ShaderProgramClass*			CutDepthProgram;	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction
+	static bool								CutBound;
 	static ShaderProgramClass*			TreeDepthProgram;
 	static ShaderProgramClass*			TreeWindDepthProgram;	// GeneralsX @feature dhaap 08/12/2026 ModernWind
 	static CameraClass*					LightCamera;

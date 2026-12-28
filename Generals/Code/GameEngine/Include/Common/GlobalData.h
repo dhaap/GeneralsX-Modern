@@ -224,7 +224,10 @@ public:
 	Bool m_modernProjectiles; // GeneralsX  dhaap 17/12/2026 ModernProjectiles: missile flame / smoke, tracers, shell slugs, muzzle dust (W3DProjectileFX)
 	Bool m_modernSmoke; // GeneralsX  dhaap 24/12/2026 ModernSmoke: every soft cloud-sprite smoke / dust system (wrecks, buildings, slaves) animated
 	Bool m_modernFireballs; // GeneralsX @feature dhaap 24/12/2026 ModernFireballs: explosions burst as a fireball rolling into its own black smoke, flash, burning fragments, embers
+	Bool m_modernEffekseer; // GeneralsX @feature dhaap 27/12/2026 ModernEffekseer stage 1: Effekseer particle effects through the D3D9 bridge (no gameplay hooks yet: GX_DEV "efk" only)
 	Bool m_modernNuke; // GeneralsX @feature dhaap 25/12/2026 ModernNuke: nuclear detonations with a rolling mushroom cloud (W3DNukeFX)
+	Bool m_modernCookOff; // GeneralsX @feature dhaap 27/12/2026 ModernCookOff: a knocked-out tank may burn its ammunition off: a jet of flame out of the hull, pops, sparks (W3DProjectileFX)
+	Bool m_modernMotionBlur; // GeneralsX @feature dhaap 27/12/2026 ModernMotionBlur: camera + fast-object motion blur in HDR before the tonemap (W3DMotionBlur)
 	Bool m_modernHUD; // GeneralsX @feature dhaap 26/12/2026 ModernHUD: sharp HUD images made from the installed art (W3DHudArt)
 	Bool m_modernMissileLaunch; // GeneralsX @feature dhaap 24/12/2026 ModernMissileLaunch: a missile eases off its launcher and then catches up hard (drawn only)
 	Bool m_modernCraters; // GeneralsX @feature dhaap 11/12/2026 ModernCraters: lit crater decals (bowl, rim, debris) under big blast scorches (W3DScorch, visual only)
@@ -232,6 +235,7 @@ public:
 	Bool m_modernDestruction; // GeneralsX @feature dhaap 11/12/2026 ModernDestruction: collapse dust surge + long smoke columns at destroyed structures (W3DDestruction)
 	Bool m_modernBuildingDamage; // GeneralsX @feature dhaap 22/12/2026 ModernBuildingDamage (W3DBuildingDamage)
 	Bool m_modernWallBreach; // GeneralsX @feature dhaap 24/12/2026 ModernWallBreach: holes cut through walls (needs ModernBuildingDamage)
+	Bool m_modernVoxelDestruction; // GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: buildings break apart where they are hit (voxel grid; needs ModernBuildingDamage)
 	Bool m_modernVehicleDust; // GeneralsX @feature dhaap 11/12/2026 ModernVehicleDust: realistic wheel / track dust: low lingering terrain-coloured billows drifting with the wind (W3DDustTrails)
 	Bool m_modernBlastWaves; // GeneralsX @feature dhaap 11/12/2026 ModernBlastWaves: blast fronts push nearby smoke, dust and fire particles (ParticleSys, client-only)
 	Bool m_modernCloudGaps; // GeneralsX @feature dhaap 11/12/2026 ModernCloudGaps: broken cloud cover with gaps; sun shafts through the gaps (W3DCloudShadows, SunShaftsMaskPS)
@@ -239,6 +243,8 @@ public:
 	Bool m_modernGroundBlend; // GeneralsX @feature dhaap 10/12/2026 ModernGroundBlend
 	Bool m_modernTerrainRelief; // GeneralsX @feature dhaap 10/12/2026 ModernTerrainRelief: parallax occlusion + height-field sun self-shadow on the terrain materials
 	Bool m_modernWeathering; // GeneralsX @feature dhaap 10/12/2026 ModernWeathering: edge wear, crease grime and rain streaks on buildings / props
+	Bool m_modernMeshAO; // GeneralsX @feature dhaap 27/12/2026 ModernMeshAO: per-vertex ambient occlusion of the original models, traced at load
+	Real m_modernMeshAOStrength; // GeneralsX @feature dhaap 27/12/2026 ModernMeshAO (0..1)
 	Bool m_modernTerrainMesh; // GeneralsX @feature dhaap 10/12/2026 ModernTerrainMesh: 2x2 refined terrain render mesh (smooth silhouettes)
 	Bool m_modernTerrainTransitions; // GeneralsX @feature dhaap 10/12/2026 ModernTerrainTransitions: gritty noise-broken transitions between terrain tiles
 	Bool m_modernPropVariation; // GeneralsX @feature dhaap 10/12/2026 ModernPropVariation: per-instance yaw / scale / tint of palms, shrubs and rocks
@@ -319,7 +325,10 @@ public:
 	Bool isModernProjectiles() const { return m_modernRenderer && m_modernProjectiles; } // GeneralsX  dhaap 17/12/2026 ModernProjectiles
 	Bool isModernSmoke() const { return m_modernRenderer && m_modernSmoke; } // GeneralsX  dhaap 24/12/2026 ModernSmoke
 	Bool isModernFireballs() const { return m_modernRenderer && m_modernFireballs; } // GeneralsX @feature dhaap 24/12/2026 ModernFireballs
+	Bool isModernEffekseer() const { return m_modernRenderer && m_modernEffekseer; } // GeneralsX @feature dhaap 27/12/2026 ModernEffekseer (the D3D9 bridge is checked where it is used: W3DEffekseer::isAvailable)
 	Bool isModernNuke() const { return m_modernRenderer && m_modernNuke; } // GeneralsX @feature dhaap 25/12/2026 ModernNuke: nuclear detonations with a rolling mushroom cloud (W3DNukeFX)
+	Bool isModernCookOff() const { return m_modernRenderer && m_modernCookOff; } // GeneralsX @feature dhaap 27/12/2026 ModernCookOff
+	Bool isModernMotionBlur() const { return m_modernRenderer && m_modernMotionBlur; } // GeneralsX @feature dhaap 27/12/2026 ModernMotionBlur
 	Bool isModernHUD() const { return m_modernRenderer && m_modernHUD; } // GeneralsX @feature dhaap 26/12/2026 ModernHUD: sharp HUD images made from the installed art (W3DHudArt)
 	Bool isModernMissileLaunch() const { return m_modernRenderer && m_modernMissileLaunch; } // GeneralsX @feature dhaap 24/12/2026 ModernMissileLaunch
 	Bool isModernCraters() const { return m_modernRenderer && m_modernCraters; } // GeneralsX @feature dhaap 11/12/2026 ModernCraters
@@ -329,6 +338,7 @@ public:
 	Bool isModernDestruction() const { return m_modernRenderer && m_modernDestruction; } // GeneralsX @feature dhaap 11/12/2026 ModernDestruction
 	Bool isModernBuildingDamage() const { return m_modernRenderer && m_modernBuildingDamage; } // GeneralsX @feature dhaap 22/12/2026 ModernBuildingDamage
 	Bool isModernWallBreach() const { return m_modernRenderer && m_modernWallBreach; } // GeneralsX @feature dhaap 24/12/2026 ModernWallBreach: holes cut through walls (needs ModernBuildingDamage)
+	Bool isModernVoxelDestruction() const { return m_modernRenderer && m_modernBuildingDamage && m_modernVoxelDestruction; } // GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: buildings break apart where they are hit (voxel grid; needs ModernBuildingDamage)
 	Bool isModernVehicleDust() const { return m_modernRenderer && m_modernVehicleDust; } // GeneralsX @feature dhaap 11/12/2026 ModernVehicleDust
 	Bool isModernBlastWaves() const { return m_modernRenderer && m_modernBlastWaves; } // GeneralsX @feature dhaap 11/12/2026 ModernBlastWaves
 	Bool isModernCloudGaps() const { return m_modernRenderer && m_modernCloudGaps; } // GeneralsX @feature dhaap 11/12/2026 ModernCloudGaps
@@ -336,6 +346,7 @@ public:
 	Bool isModernGroundBlend() const { return m_modernRenderer && m_modernGroundBlend; } // GeneralsX @feature dhaap 10/12/2026 ModernGroundBlend
 	Bool isModernTerrainRelief() const { return m_modernRenderer && m_modernTerrainRelief; } // GeneralsX @feature dhaap 10/12/2026 ModernTerrainRelief
 	Bool isModernWeathering() const { return m_modernRenderer && m_modernWeathering; } // GeneralsX @feature dhaap 10/12/2026 ModernWeathering
+	Bool isModernMeshAO() const { return isModernPerPixelLighting() && m_modernMeshAO; } // GeneralsX @feature dhaap 27/12/2026 ModernMeshAO
 	Bool isModernTerrainMesh() const { return m_modernRenderer && m_modernTerrainMesh; } // GeneralsX @feature dhaap 10/12/2026 ModernTerrainMesh
 	Bool isModernTerrainTransitions() const { return m_modernRenderer && m_modernTerrainTransitions; } // GeneralsX @feature dhaap 10/12/2026 ModernTerrainTransitions
 	Bool isModernPropVariation() const { return m_modernRenderer && m_modernPropVariation; } // GeneralsX @feature dhaap 10/12/2026 ModernPropVariation

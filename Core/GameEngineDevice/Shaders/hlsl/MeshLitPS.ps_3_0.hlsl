@@ -118,12 +118,43 @@ void EvalLight(float4 a, float4 b, float4 c, float4 d, float3 P, float3 N, float
 	specSum += GXLIN(b.rgb) * (pow(ndh, power) * att * saturate(ndl * 4.0) * horizon * d.z);
 }
 
+#ifdef VOXEL_CLIP
+// GeneralsX @bugfix dhaap 28/12/2026 ModernVoxelDestruction: the MeshLitVox* twins clip the carved volume of a building
+// (density atlas and constants as MeshLitMatCommon.hlsli HOLE_CUT), for what is lit by this plain program: untextured
+// team-colour panels. Without it such a panel stayed whole in a crater (USA Command Center) or alone in the air.
+sampler2D VoxTex     : register(s6);
+float4 VoxRow0       : register(c166);
+float4 VoxRow1       : register(c167);
+float4 VoxRow2       : register(c168);
+float4 VoxTiles      : register(c169);
+float4 VoxGrid       : register(c170);
+
+float2 VoxSample(float3 g)
+{
+	float zf = clamp(g.z - 0.5, 0.0, VoxTiles.z - 1.0);
+	float k0 = floor(zf);
+	float k1 = min(k0 + 1.0, VoxTiles.z - 1.0);
+	float2 xy = clamp(g.xy, 0.5, VoxGrid.xy - 0.5);
+	float2 inv = 1.0 / (VoxTiles.xy * VoxGrid.xy);
+	float r0 = floor((k0 + 0.5) / VoxTiles.x), r1 = floor((k1 + 0.5) / VoxTiles.x);
+	float2 t0 = float2(k0 - r0 * VoxTiles.x, r0), t1 = float2(k1 - r1 * VoxTiles.x, r1);
+	float2 a = tex2Dlod(VoxTex, float4((t0 * VoxGrid.xy + xy) * inv, 0.0, 0.0)).rg;
+	float2 b = tex2Dlod(VoxTex, float4((t1 * VoxGrid.xy + xy) * inv, 0.0, 0.0)).rg;
+	return lerp(a, b, zf - k0);
+}
+#endif
+
 GX_PS_MAIN	// GeneralsX @feature dhaap 07/12/2026 ModernGBuffer (GBufCommon.hlsli)
 {
 	// Guarded normalize: degenerate (zero) normals must not produce NaN (fixed function just lights them black)
 	float3 N = i.normal * rsqrt(max(dot(i.normal, i.normal), 1e-8));
 	float3 P = i.worldPosFog.xyz;
 	float3 V = normalize(EyePos.xyz - P);
+#ifdef VOXEL_CLIP
+	float3 vg = float3(dot(VoxRow0, float4(P, 1.0)), dot(VoxRow1, float4(P, 1.0)), dot(VoxRow2, float4(P, 1.0)));
+	float2 vd = VoxSample(vg);
+	clip(0.5 - vd.x);
+#endif
 #ifdef NORMAL_MAPS
 	float4 tex = tex2D(BaseTex, i.uv);
 	float3 texG = GXGAM(tex.rgb);	// GeneralsX @feature dhaap 07/12/2026 ModernHDR: heuristics on the gamma texel
@@ -223,5 +254,8 @@ GX_PS_MAIN	// GeneralsX @feature dhaap 07/12/2026 ModernGBuffer (GBufCommon.hlsl
 	color = SunShadowDebug(color, sunVis);
 #endif
 
+#ifdef VOXEL_CLIP
+	color *= 1.0 - 0.6 * saturate(vd.y * 1.3);	// soot around the break
+#endif
 	GX_PS_RETURN(float4(color, CoverageAlpha(md.a * base.a)), Ngeo, P, 0.7)
 }

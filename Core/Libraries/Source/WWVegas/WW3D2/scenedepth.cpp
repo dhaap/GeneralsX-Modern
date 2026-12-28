@@ -60,6 +60,8 @@ IDirect3DSurface8*	SceneDepthClass::SavedDepth	= nullptr;
 D3DVIEWPORT8			SceneDepthClass::SavedViewport;
 DWORD						SceneDepthClass::SavedStates[4];
 ShaderProgramClass*	SceneDepthClass::DepthProgram	= nullptr;
+ShaderProgramClass*	SceneDepthClass::CutDepthProgram	= nullptr;	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction
+bool						SceneDepthClass::CutBound		= false;
 ShaderProgramClass*	SceneDepthClass::TreeDepthProgram = nullptr;
 ShaderProgramClass*	SceneDepthClass::TreeWindDepthProgram = nullptr;	// GeneralsX @feature dhaap 08/12/2026 ModernWind
 Matrix4x4				SceneDepthClass::ViewProj(true);
@@ -138,6 +140,7 @@ void SceneDepthClass::Shutdown()
 {
 	Release_Resources();
 	REF_PTR_RELEASE(DepthProgram);
+	REF_PTR_RELEASE(CutDepthProgram);
 	REF_PTR_RELEASE(TreeDepthProgram);
 	REF_PTR_RELEASE(TreeWindDepthProgram);	// GeneralsX @feature dhaap 08/12/2026 ModernWind
 	SoftParticlesClass::Shutdown();	// GeneralsX @feature dhaap 30/11/2026 ModernSoftParticles reads this depth
@@ -216,9 +219,47 @@ bool SceneDepthClass::Begin_Depth_Pass(CameraClass& camera)
 	return true;
 }
 
-bool SceneDepthClass::Begin_Caster(const Matrix4x4& world, bool alpha_test, float alpha_ref)
+
+// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: the carve atlas and its constants for the cut depth programs
+// (ShadowDepthCutVS c5-7 = world -> grid rows times the caster's world matrix, ShadowDepthCutPS c17 / c18, s6)
+static void Depth_Apply_Voxel_Cut(const Matrix4x4& world, void* voxel_tex, const float* p)
 {
-	if (!DepthPass || !DX8Wrapper::Set_Program(DepthProgram)) return false;
+	Vector4 rows[3];
+	for (int r = 0; r < 3; ++r) {
+		const float* q = p + r * 4;
+		rows[r].Set(
+			q[0] * world[0][0] + q[1] * world[1][0] + q[2] * world[2][0] + q[3] * world[3][0],
+			q[0] * world[0][1] + q[1] * world[1][1] + q[2] * world[2][1] + q[3] * world[3][1],
+			q[0] * world[0][2] + q[1] * world[1][2] + q[2] * world[2][2] + q[3] * world[3][2],
+			q[0] * world[0][3] + q[1] * world[1][3] + q[2] * world[2][3] + q[3] * world[3][3]);
+	}
+	DX8Wrapper::Set_VS_Constants(5, rows, 3);
+	const Vector4 c[2] = { Vector4(p[12], p[13], p[14], 0.0f), Vector4(p[16], p[17], 0.0f, 0.0f) };
+	DX8Wrapper::Set_PS_Constants(SM3_PS_FEATURE_BASE + 1, c, 2);
+	DX8Wrapper::Set_DX8_Texture(6, (IDirect3DBaseTexture8*)voxel_tex);
+	DX8Wrapper::Set_DX8_Texture_Stage_State(6, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP);
+	DX8Wrapper::Set_DX8_Texture_Stage_State(6, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
+	DX8Wrapper::Set_DX8_Texture_Stage_State(6, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+	DX8Wrapper::Set_DX8_Texture_Stage_State(6, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+	DX8Wrapper::Set_DX8_Texture_Stage_State(6, D3DTSS_MIPFILTER, D3DTEXF_NONE);
+}
+
+bool SceneDepthClass::Begin_Caster(const Matrix4x4& world, bool alpha_test, float alpha_ref, void* voxel_tex, const float* voxel_params)
+{
+	if (!DepthPass) return false;
+	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction: the prepass depth of a carved building has the opening too
+	bool cut = false;
+	if (voxel_tex != nullptr && voxel_params != nullptr) {
+		if (!CutDepthProgram) {
+			CutDepthProgram = ShaderProgramClass::Create("CameraDepthCut", W3DShaderBytecode::CameraDepthCutVS, W3DShaderBytecode::ShadowDepthCutPS);
+		}
+		cut = CutDepthProgram && !CutDepthProgram->Has_Failed() && DX8Wrapper::Set_Program(CutDepthProgram);
+		if (cut) {
+			Depth_Apply_Voxel_Cut(world, voxel_tex, voxel_params);
+			CutBound = true;
+		}
+	}
+	if (!cut && !DX8Wrapper::Set_Program(DepthProgram)) return false;
 	DX8Wrapper::Set_VS_Matrix(DEPTH_VS_WVP, ViewProj * world);
 	const Vector4 row(
 		DepthRow.X * world[0][0] + DepthRow.Y * world[1][0] + DepthRow.Z * world[2][0] + DepthRow.W * world[3][0],
@@ -265,6 +306,10 @@ void SceneDepthClass::End_Depth_Pass()
 	if (!DepthPass) return;
 	DepthPass = false;
 	DX8Wrapper::Clear_Program();
+	if (CutBound) {	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction
+		DX8Wrapper::Set_DX8_Texture(6, nullptr);
+		CutBound = false;
+	}
 
 	for (int i = 0; i < 4; ++i) {
 		DX8Wrapper::Set_DX8_Render_State(_SavedStateTypes[i], SavedStates[i]);

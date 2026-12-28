@@ -123,6 +123,7 @@ set(WW3D2_SRC
     #meshmatdesc.h
     meshmdl.cpp
     meshmdl.h
+    meshmdlao.cpp
     meshmdlio.cpp
     metalmap.cpp
     metalmap.h

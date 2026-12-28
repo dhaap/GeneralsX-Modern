@@ -1295,6 +1295,7 @@ static void parseShowHideSubObject(INI* ini, void *instance, void *store, const 
 
 	while (subObjName.isNotEmpty())
 	{
+		MeshModelClass::Modern_AO_Add_Toggled_Name(subObjName.str());	// GeneralsX @feature dhaap 27/12/2026 ModernMeshAO: not a permanent part, casts no occlusion on others
 		Bool found = false;
 		for (std::vector<ModelConditionInfo::HideShowSubObjInfo>::iterator it = vec->begin(); it != vec->end(); ++it)
 		{
