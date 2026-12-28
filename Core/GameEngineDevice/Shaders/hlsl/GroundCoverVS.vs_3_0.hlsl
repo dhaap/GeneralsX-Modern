@@ -9,10 +9,11 @@
 //   v8 TEXCOORD1 instance world position (on the terrain)
 //   v6 COLOR1    instance tint (terrain colour under the instance, mixed per kind on the CPU)
 //   v9 TEXCOORD2 instance x = scale (0 = faded out), y = cos(yaw), z = sin(yaw), w = phase (0..1)
+//   v10 TEXCOORD3 instance xy = terrain normal xy, z = ground colour as r * 1024 + g * 32 + b (5 bits each)
 // Constants:
 //   c9      fog (start, end, 1/(end-start), enabled)          c20-22  wind (TreeWind.hlsli, ModernWind breeze)
 //   c36-39  view                                              c40-43  projection
-//   c44     x = range fog, y = sway gain (x the tree sway), z = flutter gain, w = 0
+//   c44     x = range fog, y = sway gain (x the tree sway), z = flutter gain, w = ModernCoverGrounding ground tint (0 = off)
 //   c45     shroud uv: xy = world offset, zw = scale (0 = no shroud)
 //   c46     terrain ambient          c47-49 light ray of global light 0..2 (= -m_terrainLightPos)
 //   c50-52  diffuse of global light 0..2          c53 x = hemi strength, y = foliage wrap, z = foliage transmission
@@ -42,6 +43,7 @@ struct VSIn
 	float3 ipos   : TEXCOORD1;
 	float4 itint  : COLOR1;
 	float4 iparam : TEXCOORD2;
+	float3 ignd   : TEXCOORD3;	// GeneralsX @feature dhaap 28/12/2026 ModernCoverGrounding: xy terrain normal, z ground colour (5:5:5)
 };
 
 struct VSOut
@@ -103,6 +105,19 @@ VSOut main(VSIn i)
 	o.normalHard = float4(n, hard);
 	o.shroudAo = float4((wp.xy + ShroudUV.xy) * ShroudUV.zw, i.color.a, i.uv.x);
 	o.albedo = float4(saturate(i.color.rgb * 2.0 * i.itint.rgb), 1.0);
+	// GeneralsX @feature dhaap 28/12/2026 ModernCoverGrounding (c44.w > 0): the foot of a stone or plant takes the colour of
+	// the ground it sits in (dust and sand piled against it), fading out over the lower part of the mesh, so the piece
+	// does not end in a hard silhouette of another colour. Stones by local height, plants by the root-to-tip weight.
+	if (Misc.w > 0.0)
+	{
+		float g = i.ignd.z;
+		float gb = fmod(g, 32.0);
+		float g1 = floor(g / 32.0);
+		float gg = fmod(g1, 32.0);
+		float3 ground = float3(floor(g1 / 32.0), gg, gb) / 31.0;
+		float foot = hard > 0.5 ? saturate(1.0 - i.pos.z / 0.28) : saturate(1.0 - i.uv.x * 2.5);
+		o.albedo.rgb = lerp(o.albedo.rgb, ground * 0.95, foot * foot * Misc.w);
+	}
 
 	float3 N = normalize(n);
 	float foliage = 1.0 - hard;

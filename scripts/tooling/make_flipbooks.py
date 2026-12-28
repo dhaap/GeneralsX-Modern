@@ -17,7 +17,6 @@ A variant's frames run from the birth to the death of a particle; the game blend
 """
 
 import argparse
-import io
 import os
 import struct
 
@@ -253,7 +252,28 @@ def spread(val, alpha):
 	return np.where(alpha > 0.02, val / np.maximum(alpha, 1e-4), gv / ga) * m + (gv / ga) * (1 - m)
 
 
+OMEGA0 = np.array([0.0, 0.89, 0.45], np.float32)	# (right, up, toward the viewer): the light of the plain picture (RGB, shade())
+OMEGA0 /= np.linalg.norm(OMEGA0)
+LM_SCALE = 1.0		# GXSmokeLM stores 0.5 + LM_SCALE * b
+
+
+def six_way(rho):
+	"""light reaching every cell from the six axis directions: (+right, -right, +up, -up, +viewer, -viewer)"""
+	sx, sz = np.float32(2.0 / R), np.float32(2.0 / RZ)
+	tau = [np.cumsum(rho[:, ::-1], 1)[:, ::-1] * sx, np.cumsum(rho, 1) * sx,
+		np.cumsum(rho[::-1], 0)[::-1] * sx, np.cumsum(rho, 0) * sx,
+		np.cumsum(rho[:, :, ::-1], 2)[:, :, ::-1] * sz, np.cumsum(rho, 2) * sz]
+	# single scattering + a broad share that has bounced around inside + a floor
+	# the blur: a sun is a disc and light scatters sideways; straight rays alone draw streaks through thin smoke
+	return [gaussian_filter((0.10 + 0.72 * np.exp(-9.0 * t) + 0.18 * np.exp(-2.0 * t)).astype(np.float32), (3.0, 3.0, 1.5)) for t in tau]
+
+
 def render_smoke(sim, age, vol):
+	# GeneralsX @feature dhaap 28/12/2026 (blind review: "smoke is unlit, flat single value") the light is no longer baked from one
+	# direction: the cloud is lit from six sides and the result is stored as a mean and a direction vector (first order),
+	#   light(w) = DC + b . w      (w = direction to the light in the sprite's frame: right, up, toward the viewer)
+	# GXSmokeFB RGB = the plain picture lit from OMEGA0 as before (about light(OMEGA0)), GXSmokeLM = b: the lit particle
+	# program takes DC = RGB - b . OMEGA0 and lights the puff from the real sun, the sky and nearby fire.
 	# thin old smoke loses its fine folds: on a small puff they read as grain
 	d, _, n = sample(sim.d, sim.t, sim.rest[0], sim.rest[1], sim.weight(), vol, np.float32(0.9 - 0.8 * age))
 	# thick and closed when young; the noise eats holes and torn edges into it as it ages
@@ -261,15 +281,27 @@ def render_smoke(sim, age, vol):
 	rho = smooth(cut, cut + 0.36 + 0.34 * age, d * (1.05 + 0.1 * age) + 0.20 * n * (1.25 - 0.35 * age) * smooth(0.0, 0.2, d))
 	rho = (rho * np.sqrt(d) * (1.0 - 0.60 * age)).astype(np.float32)
 	dz = 2.0 / RZ
-	top = shade(rho * np.float32(2.0 / R))
 	soft = gaussian_filter(rho, (8, 8, 4))
-	light = 0.22 + 0.64 * np.exp(-9.0 * top) + 0.16 * np.exp(-2.0 * top)
-	light *= 0.45 + 0.75 * np.exp(-2.0 * soft)		# creases between the billows are dark
-	alpha, lum = march((11.0 * dz * rho).astype(np.float32), light.astype(np.float32), 0.004)
+	crease = (0.45 + 0.75 * np.exp(-2.0 * soft)).astype(np.float32)		# creases between the billows are dark
+	ext = (11.0 * dz * rho).astype(np.float32)
+	alpha, e = None, []
+	for light in six_way(rho):
+		alpha, lum = march(ext, light * crease, 0.004)
+		e.append(spread(lum, alpha))
+	dc = sum(e) / 6.0
+	b = np.stack([e[0] - e[1], e[2] - e[3], e[4] - e[5]], -1) * 0.5
+	# the plain picture is the one this script always made (lit from above, a little from the viewer's side): with
+	# ModernSmokeLighting off the smoke looks as it did before the light vectors
+	top = shade(rho * np.float32(2.0 / R))
+	light = (0.22 + 0.64 * np.exp(-9.0 * top) + 0.16 * np.exp(-2.0 * top)) * crease
+	alpha, lum = march(ext, light.astype(np.float32), 0.004)
 	col = spread(lum, alpha)
 	col = np.clip(col * 0.74 / ((col * alpha).sum() / (alpha.sum() + 1e-3)), 0, 1)	# the tint sets the mean brightness
+	fit = dc + (b * OMEGA0).sum(-1)
+	k = 0.74 / ((fit * alpha).sum() / (alpha.sum() + 1e-3))		# the vectors on the same scale as the picture
 	c, a = half(col), half(alpha * EDGE)
-	return np.clip(np.stack([c, c, c, a], -1)[::-1], 0, 1)
+	lm = np.stack([half(0.5 + LM_SCALE * k * b[..., i]) for i in range(3)], -1)
+	return np.clip(np.stack([c, c, c, a], -1)[::-1], 0, 1), np.clip(lm[::-1], 0, 1)
 
 
 def render_blast(sim, age, vol):
@@ -287,14 +319,33 @@ def render_blast(sim, age, vol):
 	return np.clip(np.stack([z, half(a), z, half(spread(h, alpha))], -1)[::-1], 0, 1)
 
 
+CACHE = None	# --cache DIR: rendered cells are kept there (the simulation is the slow part; packing can then be redone alone)
+
+
 def run(kind, variant):
+	frames = KINDS[kind]["frames"]
+	path = os.path.join(CACHE, "%s%d.npz" % (kind, variant)) if CACHE else None
+	if path and os.path.exists(path):
+		z = np.load(path)
+		return list(zip(z["c"], z["l"])) if "l" in z else list(z["c"])
+	out = run_sim(kind, variant)
+	if path:
+		os.makedirs(CACHE, exist_ok=True)
+		if kind == "smoke":
+			np.savez_compressed(path, c=np.stack([c[0] for c in out]).astype(np.float16), l=np.stack([c[1] for c in out]).astype(np.float16))
+		else:
+			np.savez_compressed(path, c=np.stack(out).astype(np.float16))
+	return out
+
+
+def run_sim(kind, variant):
 	frames = KINDS[kind]["frames"]
 	sim = Sim(7 + variant * 13 + (500 if kind == "blast" else 0), kind)
 	vol = noise(128, 90 + variant, 1.9, lo=4.0)
 	out = []
 	for f in range(frames):
 		age = f / (frames - 1)
-		out.append((render_smoke if kind == "smoke" else render_blast)(sim, age, vol))
+		out.append((render_smoke if kind == "smoke" else render_blast)(sim, age, vol))		# smoke: (cell, light vectors)
 		for _ in range(1 if kind == "smoke" else 3):
 			if kind == "smoke":
 				sim.step(0.030, 4.2 * np.exp(-5.0 * age), 0.35, 0.5 + 1.0 * age, 1.2, 1.6)
@@ -335,22 +386,73 @@ def atlas(side, cells):
 	return Image.fromarray((img * 255 + 0.5).astype(np.uint8), "RGBA")
 
 
+def dxt5(px):
+	"""GeneralsX @build dhaap 28/12/2026 DXT5 blocks of an RGBA image (uint8, sides multiples of 4), in numpy: the result does not
+	depend on the Pillow version (9.x writes no DXT5 at all). Colour: end points at the extremes along the block's main axis;
+	alpha: end points at its range, 8 steps."""
+	h, w = px.shape[:2]
+	blk = px.reshape(h // 4, 4, w // 4, 4, 4).transpose(0, 2, 1, 3, 4).reshape(-1, 16, 4)
+	return b"".join(dxt5_blocks(blk[i:i + 65536]) for i in range(0, len(blk), 65536))		# in parts: the working arrays are a hundred times the picture
+
+
+def dxt5_blocks(blk):
+	blk = blk.astype(np.float32)
+	rgb, al = blk[..., :3], blk[..., 3]
+	n = len(blk)
+	# main axis of the colours of a block (power iteration on the covariance)
+	d = rgb - rgb.mean(1, keepdims=True)
+	cov = np.einsum("nij,nik->njk", d, d)
+	ax = np.tile(np.array([0.5, 1.0, 0.5], np.float32), (n, 1))
+	for _ in range(4):
+		ax = np.einsum("njk,nk->nj", cov, ax)
+		ax /= np.linalg.norm(ax, axis=1, keepdims=True) + 1e-6
+	t = np.einsum("nij,nj->ni", d, ax)
+	rows = np.arange(n)
+	e0, e1 = rgb[rows, t.argmax(1)], rgb[rows, t.argmin(1)]
+
+	def to565(c):
+		c = np.clip(np.rint(c * np.array([31, 63, 31], np.float32) / 255.0), 0, [31, 63, 31]).astype(np.uint32)
+		return (c[:, 0] << 11) | (c[:, 1] << 5) | c[:, 2]
+
+	def from565(v):
+		return np.stack([((v >> 11) & 31) * (255.0 / 31), ((v >> 5) & 63) * (255.0 / 63), (v & 31) * (255.0 / 31)], -1).astype(np.float32)
+
+	c0, c1 = to565(e0), to565(e1)
+	swap = c0 < c1
+	c0, c1 = np.where(swap, c1, c0), np.where(swap, c0, c1)		# c0 >= c1: the four colour form (equal: every index 0)
+	p0, p1 = from565(c0), from565(c1)
+	pal = np.stack([p0, p1, (2 * p0 + p1) / 3, (p0 + 2 * p1) / 3], 1)
+	idx = ((rgb[:, :, None, :] - pal[:, None, :, :]) ** 2).sum(-1).argmin(-1).astype(np.uint32)
+	idx[c0 == c1] = 0
+	bits = (idx << (2 * np.arange(16, dtype=np.uint32))).sum(1).astype(np.uint32)
+	a0, a1 = al.max(1), al.min(1)
+	k = np.arange(1, 7, dtype=np.float32)
+	apal = np.concatenate([a0[:, None], a1[:, None], ((7 - k) * a0[:, None] + k * a1[:, None]) / 7], 1)
+	aidx = np.abs(al[:, :, None] - apal[:, None, :]).argmin(-1).astype(np.uint64)
+	aidx[a0 == a1] = 0
+	abits = (aidx << (3 * np.arange(16, dtype=np.uint64))).sum(1).astype(np.uint64)
+	out = np.zeros((n, 16), np.uint8)
+	out[:, 0], out[:, 1] = a0.astype(np.uint8), a1.astype(np.uint8)
+	for i in range(6):
+		out[:, 2 + i] = ((abits >> np.uint64(8 * i)) & np.uint64(255)).astype(np.uint8)
+	out[:, 8], out[:, 9], out[:, 10], out[:, 11] = c0 & 255, c0 >> 8, c1 & 255, c1 >> 8
+	for i in range(4):
+		out[:, 12 + i] = (bits >> (8 * i)) & 255
+	return out.tobytes()
+
+
 def save_dds(img, path, levels=6):
 	"""DXT5 with mip levels down to 8 px cells (smaller ones would mix neighbouring cells)"""
-	data, w, h = b"", *img.size
-	header = None
+	w, h = img.size
+	hdr = bytearray(128)
+	struct.pack_into("<4sIIIIIII", hdr, 0, b"DDS ", 124, 0x1 | 0x2 | 0x4 | 0x1000 | 0x20000 | 0x80000, h, w, w * h, 0, levels)	# caps, height, width, pixel format, mip count, linear size
+	struct.pack_into("<II4s", hdr, 76, 32, 0x4, b"DXT5")		# DDPF_FOURCC
+	struct.pack_into("<I", hdr, 108, 0x401008)				# texture | mipmap | complex
+	data = b""
 	for i in range(levels):
-		b = io.BytesIO()
-		img.resize((w >> i, h >> i), Image.BOX).save(b, "DDS", pixel_format="DXT5")
-		raw = b.getvalue()
-		header = header or bytearray(raw[:128])
-		data += raw[128:]
-	flags = struct.unpack_from("<I", header, 8)[0]
-	struct.pack_into("<I", header, 8, flags | 0x20000)		# DDSD_MIPMAPCOUNT
-	struct.pack_into("<I", header, 28, levels)
-	struct.pack_into("<I", header, 108, 0x401008)			# texture | mipmap | complex
+		data += dxt5(np.asarray(img.resize((w >> i, h >> i), Image.BOX).convert("RGBA")))
 	with open(path, "wb") as f:
-		f.write(bytes(header) + data)
+		f.write(bytes(hdr) + data)
 
 
 # preview only: the same ramp as BlastRamp() in SoftParticlePS
@@ -377,13 +479,36 @@ def preview(kind, cells, path):
 	Image.fromarray((np.clip(np.concatenate(rows, 0), 0, 1) * 255).astype(np.uint8)).save(path)
 
 
+
+def preview_lit(cells, lms, path):
+	"""the lit program's result for a few sun directions (rows): from the left, from above, from behind, low from the right"""
+	frames = KINDS["smoke"]["frames"]
+	pick = [int(round(q * (frames - 1))) for q in (0.0, 0.1, 0.25, 0.4, 0.6, 0.8)]
+	suns = [(-0.8, 0.5, 0.33), (0.0, 0.64, 0.77), (0.2, 0.5, -0.84), (0.9, 0.15, 0.4)]
+	rows = []
+	for w in suns:
+		w = np.array(w, np.float32); w /= np.linalg.norm(w)
+		row = []
+		for p in pick:
+			c, b = cells[p], (lms[p] - 0.5) / LM_SCALE
+			dc = c[..., 0] - (b * OMEGA0).sum(-1)
+			lit = 1.5 * np.maximum(dc + (b * w).sum(-1), 0.02) + 0.35 * (dc + 0.5 * b[..., 1])
+			a = c[..., 3:]
+			row.append(np.array([0.66, 0.58, 0.45]) * (1 - a) + (np.array([0.62, 0.60, 0.58]) * lit[..., None]) * a)
+		rows.append(np.concatenate(row, 1))
+	Image.fromarray((np.clip(np.concatenate(rows, 0), 0, 1) * 255).astype(np.uint8)).save(path)
+
+
 def main():
 	ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 	ap.add_argument("--kind", default="all")
 	ap.add_argument("--variants", type=int, default=VARIANTS, help="fewer: preview only, nothing is written")
 	ap.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "../../assets/generalsx-big/Art/Textures"))
 	ap.add_argument("--preview")
+	ap.add_argument("--cache", help="keep the rendered cells here and reuse them")
 	a = ap.parse_args()
+	global CACHE
+	CACHE = a.cache
 	os.makedirs(a.out, exist_ok=True)
 	if a.preview:
 		os.makedirs(a.preview, exist_ok=True)
@@ -396,10 +521,19 @@ def main():
 		if a.kind not in (k, "all"):
 			continue
 		cells = [c for v in range(a.variants) for c in run(k, v)]
+		lms = None
+		if k == "smoke":
+			cells, lms = [c[0] for c in cells], [c[1] for c in cells]
 		if a.preview:
 			preview(k, cells, os.path.join(a.preview, k + ".png"))
+			if lms:
+				preview_lit(cells, lms, os.path.join(a.preview, "smoke_lit.png"))
 		if a.variants == VARIANTS:
 			save_dds(atlas(KINDS[k]["side"], cells), os.path.join(a.out, KINDS[k]["file"]))
+			if lms:
+				# b: right in G, up in A (the two the eye sees most, DXT5 keeps both apart), toward the viewer in R and B; half size
+				m = atlas(KINDS[k]["side"], [np.stack([q[..., 2], q[..., 0], q[..., 2], q[..., 1]], -1) for q in lms])
+				save_dds(m.resize((m.width // 2, m.height // 2), Image.BOX), os.path.join(a.out, "GXSmokeLM.dds"), 5)
 
 
 if __name__ == "__main__":

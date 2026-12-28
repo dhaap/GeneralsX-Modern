@@ -851,6 +851,16 @@ void GameState::loadQueuedSaveGame()
 //-------------------------------------------------------------------------------------------------
 AsciiString GameState::getSaveDirectory() const
 {
+	// GeneralsX @feature dhaap 28/12/2026 dev: GX_SAVE_DIR=<folder> with GX_DEV=1 keeps a worker slot out of the user's Save folder (loading a
+	// save unpacks its map there and clears that folder's *.map files)
+	static const char *const s_devDir = getenv("GX_DEV") != nullptr ? getenv("GX_SAVE_DIR") : nullptr;
+	if (s_devDir != nullptr && *s_devDir != '\0')
+	{
+		AsciiString dir = s_devDir;
+		if (!dir.endsWith("/"))
+			dir.concat("/");
+		return dir;
+	}
 	AsciiString tmp = TheGlobalData->getPath_UserData();
 	// GeneralsX @bugfix copilot 12/03/2026 Use POSIX separator on non-Windows so saves are created inside a real Save directory.
 #ifdef _WIN32

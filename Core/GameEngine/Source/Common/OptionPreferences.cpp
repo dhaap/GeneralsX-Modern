@@ -1541,6 +1541,30 @@ Bool OptionPreferences::getModernSmoke(Bool defaultVal) const
 	return parsePrefBool(find("ModernSmoke"), end(), defaultVal);
 }
 
+// GeneralsX @feature dhaap 28/12/2026 ModernSmokeLighting: smoke and dust flipbooks lit from the sun, sky and fire through baked light vectors
+Bool OptionPreferences::getModernSmokeLighting(Bool defaultVal) const
+{
+	return parsePrefBool(find("ModernSmokeLighting"), end(), defaultVal);
+}
+
+// GeneralsX @feature dhaap 28/12/2026 ModernFlames: stock flame sprites (flame throwers, building and wreck fires) drawn as burning gas from the fire flipbook
+Bool OptionPreferences::getModernFlames(Bool defaultVal) const
+{
+	return parsePrefBool(find("ModernFlames"), end(), defaultVal);
+}
+
+// GeneralsX @feature dhaap 28/12/2026 ModernFireballLights: the burning gas of an explosion and the flames of a flame thrower light the ground and what stands around them, flickering and dying with the fire
+Bool OptionPreferences::getModernFireballLights(Bool defaultVal) const
+{
+	return parsePrefBool(find("ModernFireballLights"), end(), defaultVal);
+}
+
+// GeneralsX @feature dhaap 28/12/2026 ModernParticleVariation: every smoke, dust and fire emitter gets its own size, lifetime, tint and turn, so repeated effects are not clones
+Bool OptionPreferences::getModernParticleVariation(Bool defaultVal) const
+{
+	return parsePrefBool(find("ModernParticleVariation"), end(), defaultVal);
+}
+
 // GeneralsX @feature dhaap 27/12/2026 ModernCookOff option
 Bool OptionPreferences::getModernCookOff(Bool defaultVal) const
 {
@@ -1689,6 +1713,18 @@ Bool OptionPreferences::getModernTerrainMesh(Bool defaultVal) const
 Bool OptionPreferences::getModernTerrainTransitions(Bool defaultVal) const
 {
 	return parsePrefBool(find("ModernTerrainTransitions"), end(), defaultVal);
+}
+
+// GeneralsX @feature dhaap 28/12/2026 ModernTerrainBorders option
+Bool OptionPreferences::getModernTerrainBorders(Bool defaultVal) const
+{
+	return parsePrefBool(find("ModernTerrainBorders"), end(), defaultVal);
+}
+
+// GeneralsX @feature dhaap 28/12/2026 ModernCoverGrounding option
+Bool OptionPreferences::getModernCoverGrounding(Bool defaultVal) const
+{
+	return parsePrefBool(find("ModernCoverGrounding"), end(), defaultVal);
 }
 
 // GeneralsX @feature dhaap 10/12/2026 ModernPropVariation option

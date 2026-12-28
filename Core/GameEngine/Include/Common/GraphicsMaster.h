@@ -54,6 +54,16 @@ public:
 	static Bool hidesSystem(UnsignedInt particleSystemID) { return s_classic && isModernOnly(particleSystemID); }
 	static void resetMatch();
 
+	/// GeneralsX @bugfix dhaap 28/12/2026 While one lives, the scorches added are drawn with 'radius' in the classic view (0 = not at all),
+	/// whatever radius they get in the modern one. Negative = no change.
+	struct StockScorchRadius
+	{
+		explicit StockScorchRadius(Real radius) : m_before(s_stockScorchRadius) { s_stockScorchRadius = radius; }
+		~StockScorchRadius() { s_stockScorchRadius = m_before; }
+		Real m_before;
+	};
+	static Real stockScorchRadius() { return s_stockScorchRadius; }
+
 	/// Milliseconds since the last switch (large before the first one); for the on-screen label.
 	static UnsignedInt msSinceSwitch();
 	/// Number of switches so far; render code that caches per-view state compares it.
@@ -65,5 +75,6 @@ private:
 	static Bool isModernOnly(UnsignedInt particleSystemID);
 	static Bool s_classic;
 	static Bool s_warmPass;
+	static Real s_stockScorchRadius;
 	static UnsignedInt s_serial;
 };

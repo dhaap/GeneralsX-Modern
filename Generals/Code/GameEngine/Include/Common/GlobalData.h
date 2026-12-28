@@ -223,6 +223,10 @@ public:
 	Bool m_modernJetVapor; // GeneralsX @feature dhaap 10/12/2026 ModernJetVapor: jets sometimes form wing vapor / tip streaks in hard turns (W3DJetVapor)
 	Bool m_modernProjectiles; // GeneralsX  dhaap 17/12/2026 ModernProjectiles: missile flame / smoke, tracers, shell slugs, muzzle dust (W3DProjectileFX)
 	Bool m_modernSmoke; // GeneralsX  dhaap 24/12/2026 ModernSmoke: every soft cloud-sprite smoke / dust system (wrecks, buildings, slaves) animated
+	Bool m_modernSmokeLighting; // GeneralsX @feature dhaap 28/12/2026 ModernSmokeLighting: smoke and dust flipbooks lit from the sun, sky and fire through baked light vectors
+	Bool m_modernFlames; // GeneralsX @feature dhaap 28/12/2026 ModernFlames: stock flame sprites (flame throwers, building and wreck fires) drawn as burning gas from the fire flipbook
+	Bool m_modernFireballLights; // GeneralsX @feature dhaap 28/12/2026 ModernFireballLights: the burning gas of an explosion and the flames of a flame thrower light the ground and what stands around them, flickering and dying with the fire
+	Bool m_modernParticleVariation; // GeneralsX @feature dhaap 28/12/2026 ModernParticleVariation: every smoke, dust and fire emitter gets its own size, lifetime, tint and turn, so repeated effects are not clones
 	Bool m_modernFireballs; // GeneralsX @feature dhaap 24/12/2026 ModernFireballs: explosions burst as a fireball rolling into its own black smoke, flash, burning fragments, embers
 	Bool m_modernEffekseer; // GeneralsX @feature dhaap 27/12/2026 ModernEffekseer stage 1: Effekseer particle effects through the D3D9 bridge (no gameplay hooks yet: GX_DEV "efk" only)
 	Bool m_modernNuke; // GeneralsX @feature dhaap 25/12/2026 ModernNuke: nuclear detonations with a rolling mushroom cloud (W3DNukeFX)
@@ -247,6 +251,8 @@ public:
 	Real m_modernMeshAOStrength; // GeneralsX @feature dhaap 27/12/2026 ModernMeshAO (0..1)
 	Bool m_modernTerrainMesh; // GeneralsX @feature dhaap 10/12/2026 ModernTerrainMesh: 2x2 refined terrain render mesh (smooth silhouettes)
 	Bool m_modernTerrainTransitions; // GeneralsX @feature dhaap 10/12/2026 ModernTerrainTransitions: gritty noise-broken transitions between terrain tiles
+	Bool m_modernTerrainBorders; // GeneralsX @feature dhaap 28/12/2026 ModernTerrainBorders: natural ground-type borders: per-map cell map + world-space warp of the blend mask
+	Bool m_modernCoverGrounding; // GeneralsX @feature dhaap 28/12/2026 ModernCoverGrounding: ground cover sits in the ground: contact shade under scatter, base tinted to the ground
 	Bool m_modernPropVariation; // GeneralsX @feature dhaap 10/12/2026 ModernPropVariation: per-instance yaw / scale / tint of palms, shrubs and rocks
 	Bool m_modernShadowSoftness; // GeneralsX @feature dhaap 11/12/2026 ModernShadowSoftness: PCSS contact-hardening sun shadows (needs ModernSunShadows + ModernTAA)
 	Bool m_modernMotion; // GeneralsX @feature dhaap 11/12/2026 ModernMotion: render transforms interpolated between 30 Hz logic frames (smooth motion above 30 fps)
@@ -324,6 +330,10 @@ public:
 	Bool isModernJetVapor() const { return m_modernRenderer && m_modernJetVapor; } // GeneralsX @feature dhaap 10/12/2026 ModernJetVapor
 	Bool isModernProjectiles() const { return m_modernRenderer && m_modernProjectiles; } // GeneralsX  dhaap 17/12/2026 ModernProjectiles
 	Bool isModernSmoke() const { return m_modernRenderer && m_modernSmoke; } // GeneralsX  dhaap 24/12/2026 ModernSmoke
+	Bool isModernSmokeLighting() const { return m_modernRenderer && m_modernSmokeLighting; } // GeneralsX @feature dhaap 28/12/2026 ModernSmokeLighting: smoke and dust flipbooks lit from the sun, sky and fire through baked light vectors
+	Bool isModernFlames() const { return m_modernRenderer && m_modernFlames; } // GeneralsX @feature dhaap 28/12/2026 ModernFlames: stock flame sprites (flame throwers, building and wreck fires) drawn as burning gas from the fire flipbook
+	Bool isModernFireballLights() const { return m_modernRenderer && m_modernFireballLights; } // GeneralsX @feature dhaap 28/12/2026 ModernFireballLights: the burning gas of an explosion and the flames of a flame thrower light the ground and what stands around them, flickering and dying with the fire
+	Bool isModernParticleVariation() const { return m_modernRenderer && m_modernParticleVariation; } // GeneralsX @feature dhaap 28/12/2026 ModernParticleVariation: every smoke, dust and fire emitter gets its own size, lifetime, tint and turn, so repeated effects are not clones
 	Bool isModernFireballs() const { return m_modernRenderer && m_modernFireballs; } // GeneralsX @feature dhaap 24/12/2026 ModernFireballs
 	Bool isModernEffekseer() const { return m_modernRenderer && m_modernEffekseer; } // GeneralsX @feature dhaap 27/12/2026 ModernEffekseer (the D3D9 bridge is checked where it is used: W3DEffekseer::isAvailable)
 	Bool isModernNuke() const { return m_modernRenderer && m_modernNuke; } // GeneralsX @feature dhaap 25/12/2026 ModernNuke: nuclear detonations with a rolling mushroom cloud (W3DNukeFX)
@@ -349,6 +359,8 @@ public:
 	Bool isModernMeshAO() const { return isModernPerPixelLighting() && m_modernMeshAO; } // GeneralsX @feature dhaap 27/12/2026 ModernMeshAO
 	Bool isModernTerrainMesh() const { return m_modernRenderer && m_modernTerrainMesh; } // GeneralsX @feature dhaap 10/12/2026 ModernTerrainMesh
 	Bool isModernTerrainTransitions() const { return m_modernRenderer && m_modernTerrainTransitions; } // GeneralsX @feature dhaap 10/12/2026 ModernTerrainTransitions
+	Bool isModernTerrainBorders() const { return m_modernRenderer && m_modernTerrainBorders; } // GeneralsX @feature dhaap 28/12/2026 ModernTerrainBorders
+	Bool isModernCoverGrounding() const { return m_modernRenderer && m_modernCoverGrounding; } // GeneralsX @feature dhaap 28/12/2026 ModernCoverGrounding
 	Bool isModernPropVariation() const { return m_modernRenderer && m_modernPropVariation; } // GeneralsX @feature dhaap 10/12/2026 ModernPropVariation
 	Bool isModernShadowSoftness() const { return m_modernRenderer && m_modernShadowSoftness; } // GeneralsX @feature dhaap 11/12/2026 ModernShadowSoftness
 	Bool isModernMotion() const { return m_modernRenderer && m_modernMotion; } // GeneralsX @feature dhaap 11/12/2026 ModernMotion

@@ -27,6 +27,7 @@
 #include <vector>
 #include "Common/GameType.h"
 #include "Common/GlobalData.h"
+#include "Common/GraphicsMaster.h"
 #include "Common/Geometry.h"
 #include "Common/KindOf.h"
 #include "GameClient/Drawable.h"
@@ -136,6 +137,7 @@ namespace
 		ParticleSystem *sys = TheParticleSystemManager->createParticleSystem(s_template, FALSE);
 		if (sys == nullptr)
 			return nullptr;
+		GraphicsMaster::markModernOnly((UnsignedInt)sys->getSystemID());	// GeneralsX @bugfix dhaap 28/12/2026 hidden while the classic view is on
 		baseSetup(sys);
 		sys->m_lifetime.setRange(6.0f, 9.0f);
 		const Real size = std::max(3.0f, span * 0.2f) * s_size;

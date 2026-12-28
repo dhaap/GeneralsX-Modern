@@ -187,6 +187,10 @@ GlobalData* GlobalData::m_theOriginal = nullptr;
 	{ "ModernJetVapor",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernJetVapor ) }, // GeneralsX @feature dhaap 10/12/2026 ModernJetVapor
 	{ "ModernProjectiles",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernProjectiles ) }, // GeneralsX  dhaap 17/12/2026 ModernProjectiles
 	{ "ModernSmoke",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernSmoke ) }, // GeneralsX  dhaap 24/12/2026 ModernSmoke
+	{ "ModernSmokeLighting",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernSmokeLighting ) }, // GeneralsX @feature dhaap 28/12/2026 ModernSmokeLighting: smoke and dust flipbooks lit from the sun, sky and fire through baked light vectors
+	{ "ModernFlames",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernFlames ) }, // GeneralsX @feature dhaap 28/12/2026 ModernFlames: stock flame sprites (flame throwers, building and wreck fires) drawn as burning gas from the fire flipbook
+	{ "ModernFireballLights",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernFireballLights ) }, // GeneralsX @feature dhaap 28/12/2026 ModernFireballLights: the burning gas of an explosion and the flames of a flame thrower light the ground and what stands around them, flickering and dying with the fire
+	{ "ModernParticleVariation",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernParticleVariation ) }, // GeneralsX @feature dhaap 28/12/2026 ModernParticleVariation: every smoke, dust and fire emitter gets its own size, lifetime, tint and turn, so repeated effects are not clones
 	{ "ModernFireballs",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernFireballs ) }, // GeneralsX @feature dhaap 24/12/2026 ModernFireballs
 	{ "ModernEffekseer",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernEffekseer ) }, // GeneralsX @feature dhaap 27/12/2026 ModernEffekseer
 	{ "ModernNuke",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernNuke ) }, // GeneralsX @feature dhaap 25/12/2026 ModernNuke: nuclear detonations with a rolling mushroom cloud (W3DNukeFX)
@@ -212,6 +216,8 @@ GlobalData* GlobalData::m_theOriginal = nullptr;
 	{ "ModernMeshAOStrength",	INI::parseReal,				nullptr,			offsetof( GlobalData, m_modernMeshAOStrength ) }, // GeneralsX @feature dhaap 27/12/2026 ModernMeshAO
 	{ "ModernTerrainMesh",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernTerrainMesh ) }, // GeneralsX @feature dhaap 10/12/2026 ModernTerrainMesh
 	{ "ModernTerrainTransitions",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernTerrainTransitions ) }, // GeneralsX @feature dhaap 10/12/2026 ModernTerrainTransitions
+	{ "ModernTerrainBorders",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernTerrainBorders ) }, // GeneralsX @feature dhaap 28/12/2026 ModernTerrainBorders
+	{ "ModernCoverGrounding",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernCoverGrounding ) }, // GeneralsX @feature dhaap 28/12/2026 ModernCoverGrounding
 	{ "ModernPropVariation",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernPropVariation ) }, // GeneralsX @feature dhaap 10/12/2026 ModernPropVariation
 	{ "ModernShadowSoftness",INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernShadowSoftness ) }, // GeneralsX @feature dhaap 11/12/2026 ModernShadowSoftness
 	{ "ModernMotion",		INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernMotion ) }, // GeneralsX @feature dhaap 11/12/2026 ModernMotion
@@ -859,6 +865,10 @@ GlobalData::GlobalData()
 	m_modernJetVapor = FALSE; // GeneralsX @feature dhaap 10/12/2026 ModernJetVapor default off
 	m_modernProjectiles = FALSE; // GeneralsX  dhaap 17/12/2026 ModernProjectiles default off
 	m_modernSmoke = FALSE; // GeneralsX  dhaap 24/12/2026 ModernSmoke default off
+	m_modernSmokeLighting = FALSE; // GeneralsX @feature dhaap 28/12/2026 ModernSmokeLighting: smoke and dust flipbooks lit from the sun, sky and fire through baked light vectors
+	m_modernFlames = FALSE; // GeneralsX @feature dhaap 28/12/2026 ModernFlames: stock flame sprites (flame throwers, building and wreck fires) drawn as burning gas from the fire flipbook
+	m_modernFireballLights = FALSE; // GeneralsX @feature dhaap 28/12/2026 ModernFireballLights: the burning gas of an explosion and the flames of a flame thrower light the ground and what stands around them, flickering and dying with the fire
+	m_modernParticleVariation = FALSE; // GeneralsX @feature dhaap 28/12/2026 ModernParticleVariation: every smoke, dust and fire emitter gets its own size, lifetime, tint and turn, so repeated effects are not clones
 	m_modernFireballs = FALSE; // GeneralsX @feature dhaap 24/12/2026 ModernFireballs default off
 	m_modernEffekseer = FALSE; // GeneralsX @feature dhaap 27/12/2026 ModernEffekseer default off
 	m_modernNuke = FALSE; // GeneralsX @feature dhaap 25/12/2026 ModernNuke: nuclear detonations with a rolling mushroom cloud (W3DNukeFX)
@@ -884,6 +894,8 @@ GlobalData::GlobalData()
 	m_modernMeshAOStrength = 1.0f;
 	m_modernTerrainMesh = FALSE; // GeneralsX @feature dhaap 10/12/2026 ModernTerrainMesh default off
 	m_modernTerrainTransitions = FALSE; // GeneralsX @feature dhaap 10/12/2026 ModernTerrainTransitions default off
+	m_modernTerrainBorders = FALSE; // GeneralsX @feature dhaap 28/12/2026 ModernTerrainBorders default off
+	m_modernCoverGrounding = FALSE; // GeneralsX @feature dhaap 28/12/2026 ModernCoverGrounding default off
 	m_modernPropVariation = FALSE; // GeneralsX @feature dhaap 10/12/2026 ModernPropVariation default off
 	m_modernShadowSoftness = FALSE; // GeneralsX @feature dhaap 11/12/2026 ModernShadowSoftness default off
 	m_modernMotion = FALSE; // GeneralsX @feature dhaap 11/12/2026 ModernMotion default off
@@ -1577,6 +1589,10 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 	TheWritableGlobalData->m_modernJetVapor = optionPref.getModernJetVapor(TheWritableGlobalData->m_modernJetVapor); // GeneralsX @feature dhaap 10/12/2026 ModernJetVapor
 	TheWritableGlobalData->m_modernProjectiles = optionPref.getModernProjectiles(TheWritableGlobalData->m_modernProjectiles); // GeneralsX  dhaap 17/12/2026 ModernProjectiles
 	TheWritableGlobalData->m_modernSmoke = optionPref.getModernSmoke(TheWritableGlobalData->m_modernSmoke); // GeneralsX  dhaap 24/12/2026 ModernSmoke
+	TheWritableGlobalData->m_modernSmokeLighting = optionPref.getModernSmokeLighting(TheWritableGlobalData->m_modernSmokeLighting); // GeneralsX @feature dhaap 28/12/2026 ModernSmokeLighting: smoke and dust flipbooks lit from the sun, sky and fire through baked light vectors
+	TheWritableGlobalData->m_modernFlames = optionPref.getModernFlames(TheWritableGlobalData->m_modernFlames); // GeneralsX @feature dhaap 28/12/2026 ModernFlames: stock flame sprites (flame throwers, building and wreck fires) drawn as burning gas from the fire flipbook
+	TheWritableGlobalData->m_modernFireballLights = optionPref.getModernFireballLights(TheWritableGlobalData->m_modernFireballLights); // GeneralsX @feature dhaap 28/12/2026 ModernFireballLights: the burning gas of an explosion and the flames of a flame thrower light the ground and what stands around them, flickering and dying with the fire
+	TheWritableGlobalData->m_modernParticleVariation = optionPref.getModernParticleVariation(TheWritableGlobalData->m_modernParticleVariation); // GeneralsX @feature dhaap 28/12/2026 ModernParticleVariation: every smoke, dust and fire emitter gets its own size, lifetime, tint and turn, so repeated effects are not clones
 	TheWritableGlobalData->m_modernFireballs = optionPref.getModernFireballs(TheWritableGlobalData->m_modernFireballs); // GeneralsX @feature dhaap 24/12/2026 ModernFireballs
 	TheWritableGlobalData->m_modernEffekseer = optionPref.getModernEffekseer(TheWritableGlobalData->m_modernEffekseer); // GeneralsX @feature dhaap 27/12/2026 ModernEffekseer
 	TheWritableGlobalData->m_modernNuke = optionPref.getModernNuke(TheWritableGlobalData->m_modernNuke); // GeneralsX @feature dhaap 25/12/2026 ModernNuke: nuclear detonations with a rolling mushroom cloud (W3DNukeFX)
@@ -1601,6 +1617,8 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 	TheWritableGlobalData->m_modernMeshAO = optionPref.getModernMeshAO(TheWritableGlobalData->m_modernMeshAO); // GeneralsX @feature dhaap 27/12/2026 ModernMeshAO
 	TheWritableGlobalData->m_modernTerrainMesh = optionPref.getModernTerrainMesh(TheWritableGlobalData->m_modernTerrainMesh); // GeneralsX @feature dhaap 10/12/2026 ModernTerrainMesh
 	TheWritableGlobalData->m_modernTerrainTransitions = optionPref.getModernTerrainTransitions(TheWritableGlobalData->m_modernTerrainTransitions); // GeneralsX @feature dhaap 10/12/2026 ModernTerrainTransitions
+	TheWritableGlobalData->m_modernTerrainBorders = optionPref.getModernTerrainBorders(TheWritableGlobalData->m_modernTerrainBorders); // GeneralsX @feature dhaap 28/12/2026 ModernTerrainBorders
+	TheWritableGlobalData->m_modernCoverGrounding = optionPref.getModernCoverGrounding(TheWritableGlobalData->m_modernCoverGrounding); // GeneralsX @feature dhaap 28/12/2026 ModernCoverGrounding
 	TheWritableGlobalData->m_modernPropVariation = optionPref.getModernPropVariation(TheWritableGlobalData->m_modernPropVariation); // GeneralsX @feature dhaap 10/12/2026 ModernPropVariation
 	TheWritableGlobalData->m_modernShadowSoftness = optionPref.getModernShadowSoftness(TheWritableGlobalData->m_modernShadowSoftness); // GeneralsX @feature dhaap 11/12/2026 ModernShadowSoftness
 	TheWritableGlobalData->m_modernMotion = optionPref.getModernMotion(TheWritableGlobalData->m_modernMotion); // GeneralsX @feature dhaap 11/12/2026 ModernMotion

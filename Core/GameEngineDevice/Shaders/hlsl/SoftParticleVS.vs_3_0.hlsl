@@ -46,8 +46,9 @@ VSOut main(VSIn i)
 	o.depthFog = float2(-viewPos.z * DepthParams.x, fog);
 
 	o.uv = i.uv;
-	bool blend = i.normal.z >= 2.0 && i.normal.z <= 3.01;	// other values: left over data
-	o.next = blend ? float3(i.uv1, i.normal.z - 2.0) : float3(i.uv, 0.0);
+	float nz = i.normal.z - 4.0 * floor(i.normal.z * 0.25 + 1e-3);	// GeneralsX @feature dhaap 28/12/2026 without the corner index (SoftParticleLitVS)
+	bool blend = nz >= 2.0 && nz <= 3.01;	// other values: left over data
+	o.next = blend ? float3(i.uv1, nz - 2.0) : float3(i.uv, 0.0);
 	o.color = i.color;
 	o.air = ParticleAir(viewPos.xyz);
 	return o;

@@ -424,6 +424,16 @@ LRESULT CALLBACK WndProc( HWND hWnd, UINT message,
 				break;
 			}
 
+			//-------------------------------------------------------------------------
+			// GeneralsX @bugfix Claude 28/12/2026 Windows drops the cursor confinement when the display mode changes.
+			case WM_DISPLAYCHANGE:
+			{
+				if (TheMouse)
+					TheMouse->refreshCursorCapture();
+
+				break;
+			}
+
 			// ------------------------------------------------------------------------
 			case WM_SETFOCUS:
 			{
@@ -570,7 +580,18 @@ LRESULT CALLBACK WndProc( HWND hWnd, UINT message,
 
 				// ignore when window is not active
 				if( !isWinMainActive )
-					return 0;
+				{
+					// GeneralsX @bugfix Claude 28/12/2026 The flag follows WM_ACTIVATEAPP. During a full screen mode
+					// change the activation message can be swallowed (DXVK filters the window messages inside the
+					// Direct3D reset), and the game then ignored the mouse for good although its window was in front.
+					// A window that is the foreground window and receives mouse moves is active.
+					if( ::GetForegroundWindow() != hWnd )
+						return 0;
+
+					isWinMainActive = TRUE;
+					if (TheGameEngine)
+						TheGameEngine->setIsActive(isWinMainActive);
+				}
 
 				Int x = (Int)LOWORD( lParam );
 				Int y = (Int)HIWORD( lParam );

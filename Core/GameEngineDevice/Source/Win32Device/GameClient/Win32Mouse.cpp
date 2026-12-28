@@ -32,6 +32,7 @@
 #include "Common/Debug.h"
 #include "Common/GlobalData.h"
 #include "Common/LocalFileSystem.h"
+#include "GameClient/Display.h"
 #include "GameClient/GameClient.h"
 #include "Win32Device/GameClient/Win32Mouse.h"
 #include "WinMain.h"
@@ -232,6 +233,29 @@ void Win32Mouse::translateEvent( UnsignedInt eventIndex, MouseIO *result )
 
 		}
 
+	}
+
+	// GeneralsX @bugfix Claude 28/12/2026 Windows reports the position in pixels of the window's client area, the game
+	// works in pixels of its own resolution. The two are the same size only as long as the window is exactly as large as
+	// the back buffer. After a resolution change they can differ (a mode the monitor does not have, a window Windows
+	// clamped to the desktop, a display scaled by Windows): the picture is stretched to the window, and every click
+	// landed beside the cursor. Scale by the same ratio; with equal sizes nothing changes.
+	if (TheDisplay != nullptr && ApplicationHWnd != nullptr)
+	{
+		RECT client;
+		if (::GetClientRect(ApplicationHWnd, &client))
+		{
+			const Int clientWidth = client.right - client.left;
+			const Int clientHeight = client.bottom - client.top;
+			const Int gameWidth = (Int)TheDisplay->getWidth();
+			const Int gameHeight = (Int)TheDisplay->getHeight();
+			if (clientWidth > 0 && clientHeight > 0 && gameWidth > 0 && gameHeight > 0 &&
+					(clientWidth != gameWidth || clientHeight != gameHeight))
+			{
+				result->pos.x = result->pos.x * gameWidth / clientWidth;
+				result->pos.y = result->pos.y * gameHeight / clientHeight;
+			}
+		}
 	}
 
 }

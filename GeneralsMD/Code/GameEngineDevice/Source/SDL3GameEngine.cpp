@@ -548,10 +548,12 @@ void SDL3GameEngine::pollSDL3Events(void)
 	while (SDL_PollEvent(&event)) {
 		switch (event.type) {
 			case SDL_EVENT_QUIT:
+				fprintf(stderr, "INFO: SDL3GameEngine: quit event (Cmd-Q, Dock, SIGTERM or SIGINT)\n");	// GeneralsX @feature dhaap 28/12/2026 tells an outside quit from the game ending
 				m_quitting = true;
 				break;
 
 			case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+				fprintf(stderr, "INFO: SDL3GameEngine: window close\n");	// GeneralsX @feature dhaap 28/12/2026 tells an outside quit from the game ending
 				m_quitting = true;
 				break;
 

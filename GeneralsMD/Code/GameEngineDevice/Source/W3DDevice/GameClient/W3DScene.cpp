@@ -965,6 +965,7 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 		// GeneralsX @feature dhaap 30/11/2026 ModernSoftParticles only for this scene's particles: the camera depth prepass
 		// belongs to this camera, so other scenes/flushes later in the frame keep the fixed-function path.
 		SoftParticlesClass::Set_Enabled(particlePass && TheGlobalData->isModernSoftParticles());
+		SoftParticlesClass::Set_Light_Vectors(TheGlobalData->isModernSmokeLighting());	// GeneralsX @feature dhaap 28/12/2026 ModernSmokeLighting
 		// GeneralsX @feature dhaap 08/12/2026 ModernUnitReveal: the G-buffer resolved at the AO split marks the units
 		{
 			IDirect3DTexture8* unitMask = nullptr;

@@ -238,6 +238,7 @@ namespace
 		sys->setFlipbook(4, 4, start, end);
 		sys->setSizeMultiplier(BOOK_SIZE);
 		sys->m_angleZ.setRange(-0.9f, 0.9f);	// its light is baked from above: tilt, never upside down
+		sys->setTurnMode(ParticleSystem::TURN_FREE);	// GeneralsX @feature dhaap 28/12/2026 ModernSmokeLighting: the light follows the turn (applied when drawn)
 	}
 
 	// GeneralsX @feature dhaap 26/12/2026 sparks and glowing splinters: thin, pointed, along their own motion (GXSparkFB).
@@ -454,6 +455,10 @@ namespace
 	Vector3 s_camPos(0.0f, 0.0f, 0.0f), s_camForward(0.0f, 0.0f, -1.0f);
 	Bool s_hooksOn = false;
 	Int s_impactsThisFrame = 0, s_burstsThisFrame = 0;
+	// GeneralsX @feature dhaap 28/12/2026 (blind review: the glow on the ground is gone after one frame while the ball still burns)
+	// the light of a fireball follows its fire: full while the gas burns, falling as it turns to soot, flickering with it
+	struct BallLight { Coord3D pos; UnsignedInt born; Real life, scale, rise, phase; };
+	std::vector<BallLight> s_ballLights;
 	Int s_impactLog = 0;
 	const Int MAX_IMPACTS_PER_FRAME = 24;
 	const Real IMPACT_MAX_DIST = 1300.0f;
@@ -1607,6 +1612,12 @@ namespace
 			}
 		}
 
+		if (s_ballLights.size() < 24 && TheGameClient != nullptr)
+		{
+			const BallLight b = { at, TheGameClient->getFrame(), 1.5f * life, s, rise * 0.5f * s, GameClientRandomValueReal(0.0f, 6.2832f) };
+			s_ballLights.push_back(b);
+		}
+
 		if (ParticleSystem *fb = shellSystem(s_xFireSys, 12))
 		{
 			// The gas is heat + density (GXBlastFB): each sprite is a rolling fireball of its own that cools, sooty crests first, and hides
@@ -2516,6 +2527,7 @@ void W3DProjectileFX::reset()
 	s_xFlashSys = s_xFireSys = s_xSmokeSys = s_xFragSys = s_xTrailSys = s_xEmberSys = INVALID_PARTICLE_SYSTEM_ID;	// GeneralsX @feature dhaap 24/12/2026 ModernFireballs
 	s_shells.clear();
 	s_cookOffs.clear();	// GeneralsX @feature dhaap 27/12/2026 ModernCookOff
+	s_ballLights.clear();	// GeneralsX @feature dhaap 28/12/2026
 	s_cJetSys = s_cCoreSys = s_cSmokeSys = s_cSparkSys = INVALID_PARTICLE_SYSTEM_ID;
 	s_templatesLooked = false;
 	s_flameTemplate = s_smokeTemplate = nullptr;
@@ -2570,6 +2582,43 @@ void W3DProjectileFX::update(CameraClass *camera)
 	s_camPos = camera->Get_Position();
 	s_camForward = -camera->Get_Transform().Get_Z_Vector();
 	s_impactsThisFrame = s_burstsThisFrame = 0;
+	// GeneralsX @feature dhaap 28/12/2026 ModernFireballLights: the fireballs' light (ModernFireLights draws it; nothing without it)
+	// At most three at a time, the strongest: every light is a point light on the meshes and the ground around it
+	// (measured in the 128 tank battle: six cost 0.3-0.4 ms a frame).
+	struct BallReq { Vector3 pos; Real power, reach; };
+	BallReq best[3];
+	Int numBest = 0;
+	for (size_t i = 0; i < s_ballLights.size(); )
+	{
+		const BallLight &b = s_ballLights[i];
+		const Real age = (Real)(TheGameClient->getFrame() - b.born);
+		if (age >= b.life)
+		{
+			s_ballLights[i] = s_ballLights.back();
+			s_ballLights.pop_back();
+			continue;
+		}
+		const Real t = age / b.life;
+		// the flash has its own light; the burning gas is brightest early and dies away with the soot
+		const Real burn = std::min(1.0f, age * 0.5f) * (t < 0.25f ? 1.0f : powf(std::max(0.0f, (0.8f - t) / 0.55f), 1.4f));
+		const Real flicker = 0.86f + 0.09f * sinf(age * 1.9f + b.phase) + 0.05f * sinf(age * 4.3f + 2.0f * b.phase);
+		static const Real s_ballGain = getenv("GX_BALLLIGHT") ? (Real)atof(getenv("GX_BALLLIGHT")) : 1.0f;	// dev
+		const Real power = std::min(1.5f, (0.75f + 0.45f * b.scale) * burn * flicker * s_ballGain);
+		if (power > 0.03f)
+		{
+			BallReq r = { Vector3(b.pos.x, b.pos.y, b.pos.z + 3.0f * b.scale + b.rise * age), power, 1.1f + 0.6f * b.scale };
+			for (Int k = 0; k < numBest; ++k)
+				if (r.power > best[k].power)
+					std::swap(r, best[k]);
+			if (numBest < 3)
+				best[numBest++] = r;
+		}
+		++i;
+	}
+	// a wide strong splat read as a disc painted on the ground (blind pairs); 0.55 of an explosion's, twice the ball
+	if (TheGlobalData->isModernFireballLights())
+		for (Int k = 0; k < numBest; ++k)
+			W3DFireLights::addMotorLight(best[k].pos, best[k].power, false, best[k].reach, 0.55f);
 	loadTuning();
 	lookTemplates();
 	if (s_flameTemplate == nullptr || s_smokeTemplate == nullptr)

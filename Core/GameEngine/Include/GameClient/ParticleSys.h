@@ -713,6 +713,9 @@ public:
 	const Coord3D *getSlavePositionOffset() { return &m_slavePosOffset; }
 
 	void setSystemLifetime( UnsignedInt frames ) { m_systemLifetimeLeft = frames; }; ///< not the particle life, the system!... Lorenzen
+	/// GeneralsX @bugfix dhaap 28/12/2026 ends the system after 'frames' also when its template is endless (SystemLifetime = 0):
+	/// setSystemLifetime alone leaves m_isForever on, and such a system emits a new burst after every burst delay for ever
+	void endAfter( UnsignedInt frames ) { m_systemLifetimeLeft = frames; m_isForever = FALSE; }
 	void setLifetimeRange( Real min, Real max );
 	Bool isSystemForever() const {return m_isForever;}
 
@@ -757,12 +760,25 @@ public:
 	// GeneralsX @feature dhaap 24/12/2026 GraphicsMaster: a stock smoke system that ModernSmoke animates looks stock in the classic view
 	static constexpr Real FLIPBOOK_SMOKE_SIZE = 1.25f;
 	Bool drawsStockSprite() const { return m_flipbookStockSprite && GraphicsMaster::isClassic(); }
-	Real getDrawnSizeScale() const { return drawsStockSprite() ? 1.0f / FLIPBOOK_SMOKE_SIZE : 1.0f; }
+	Real getDrawnSizeScale() const { return drawsStockSprite() ? m_stockSizeScale : 1.0f; }
 	Int getFlipbookVariants() const { return m_flipbookVariants; }
 	// GeneralsX @feature dhaap 26/12/2026 sparks and glowing splinters (GXSparkFB): the sprite lies along the particle's motion on
 	// the screen, the atlas row (4 x 4 cells, dot to long streak) follows its speed. Client-side, not saved.
 	void setMotionSprite( Bool on ) { m_motionSprite = on; }
 	Bool isMotionSprite() const { return m_motionSprite; }
+	/// GeneralsX @feature dhaap 28/12/2026 ModernSmokeLighting: the smoke flipbook is lit by its light vectors, so a puff may
+	/// be turned any way (its plain picture is lit from above and must stay upright)
+	static Bool smokeTurnsFreely();
+	/// How the drawn angle of a particle is made from its own (W3DParticleSys; the particle itself keeps the stock angle, so the
+	/// classic view is untouched): TURN_FREE adds a turn of its own to every particle while the lit smoke program can light it
+	/// from any side, TURN_UPRIGHT keeps a flame within 0.7 rad of upright.
+	enum TurnMode { TURN_STOCK, TURN_FREE, TURN_UPRIGHT };
+	void setTurnMode( TurnMode mode ) { m_turnMode = mode; }
+	Real getDrawnAngle( Real angle, UnsignedInt personality ) const;
+	// GeneralsX @feature dhaap 28/12/2026 ModernParticleVariation (1 / white while the option is off or the classic view is on)
+	Real getFlameGain() const { return GraphicsMaster::isClassic() ? 1.0f : m_flameGain; }	// GeneralsX @feature dhaap 28/12/2026 ModernFlames
+	Real getVariationSize() const;
+	Bool getVariationTint( RGBColor &tint ) const;	///< FALSE: none
 	void setGlowOnly( Bool on ) { m_glowOnly = on; }	///< a fire sprite that is light, not gas: stays additive (a flash)
 	Bool isGlowOnly() const { return m_glowOnly; }
 	void setFlipbookPeriod( Real frames ) { m_flipbookPeriod = frames; }	///< > 0: a standing flame, the flipbook starts over every so many frames (each particle at its own time)
@@ -833,6 +849,14 @@ protected:
 	Int							m_flipbookVariants;
 	const char *				m_flipbookTexture;						///< string literal or nullptr
 	Bool						m_motionSprite;								// GeneralsX @feature dhaap 26/12/2026
+	// GeneralsX @feature dhaap 28/12/2026 ModernParticleVariation: this emitter's own size, lifetime and tint (from its id, so
+	// the client random stream is untouched); 1 for systems that are not smoke, dust or fire. Client-side, not saved.
+	TurnMode				m_turnMode;									// GeneralsX @feature dhaap 28/12/2026
+	Real						m_stockSizeScale;						// GeneralsX @feature dhaap 28/12/2026 size of the stock sprite against the flipbook one (classic view)
+	Real						m_flameGain;								// GeneralsX @feature dhaap 28/12/2026 ModernFlames: brightness of a stock flame drawn as burning gas (1 = none)
+	Real						m_varSize;
+	Real						m_varLife;
+	RGBColor				m_varTint;
 	Real						m_flipbookPeriod;							// GeneralsX @feature dhaap 26/12/2026
 	Bool						m_glowOnly;										// GeneralsX @feature dhaap 26/12/2026
 	Real						m_flipbookStart;

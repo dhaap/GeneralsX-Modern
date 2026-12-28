@@ -36,6 +36,7 @@
 #include "Common/GameAudio.h"
 #include "Common/GameUtility.h"
 #include "Common/GlobalData.h"	// GeneralsX @feature dhaap 17/12/2026 ModernProjectiles
+#include "Common/GraphicsMaster.h"
 #include <algorithm>
 #include "Common/INI.h"
 #include "Common/Player.h"
@@ -92,11 +93,21 @@ void FXNugget::doFXObj(const Object* primary, const Object* secondary) const
 }
 
 //-------------------------------------------------------------------------------------------------
+// GeneralsX @feature dhaap 28/12/2026 dev: GX_FXLIST_LOG=1 prints every light, shake and scorch an FX list makes
+static Bool logsFX()
+{
+	static const Bool s_on = getenv("GX_FXLIST_LOG") != nullptr;
+	return s_on;
+}
+
+//-------------------------------------------------------------------------------------------------
 class SoundFXNugget : public FXNugget
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(SoundFXNugget, "SoundFXNugget")
 
 public:
+
+	virtual Bool runsInBothViews() const override { return TRUE; }
 
 	virtual void doFXPos(const Coord3D *primary, const Matrix3D* /*primaryMtx*/, const Real /*primarySpeed*/, const Coord3D * /*secondary*/, const Real /*overrideRadius*/ ) const override
 	{
@@ -377,6 +388,8 @@ public:
 			if (m_boundingCirclePct > 0)
 				radius = (primary->getGeometryInfo().getBoundingCircleRadius() * m_boundingCirclePct);
 
+			if (logsFX())
+				fprintf(stderr, "[FXLIST] light %.2f %.2f %.2f radius %.0f frames %u %u\n", m_color.red, m_color.green, m_color.blue, radius, m_increaseFrames, m_decreaseFrames);
 			TheDisplay->createLightPulse(primary->getPosition(), &m_color, 1, radius, m_increaseFrames, m_decreaseFrames);
 			addLightPulseShockwave(primary->getPosition(), radius);	// GeneralsX @feature dhaap 30/11/2026 ModernExplosionPunch
 		}
@@ -402,6 +415,8 @@ public:
 				// GeneralsX @bugfix dhaap 25/12/2026 heroic red: the light of each red shot painted the whole gun vehicle red
 				color.red *= 0.4f; color.green *= 0.4f; color.blue *= 0.4f;
 			}
+			if (logsFX())
+				fprintf(stderr, "[FXLIST] light %.2f %.2f %.2f radius %.0f frames %u %u\n", color.red, color.green, color.blue, m_radius, m_increaseFrames, m_decreaseFrames);
 			TheDisplay->createLightPulse(primary, &color, 1, m_radius, m_increaseFrames, m_decreaseFrames);
 			addLightPulseShockwave(primary, m_radius);	// GeneralsX @feature dhaap 30/11/2026 ModernExplosionPunch
 		}
@@ -452,6 +467,8 @@ public:
 	{
 		if (primary)
 		{
+			if (logsFX())
+				fprintf(stderr, "[FXLIST] shake %d\n", (Int)m_shake);
 			if (TheTacticalView && !s_nukeDone)	// ModernNuke: W3DNukeFX plays it when the shock front arrives
 				TheTacticalView->shake(primary, m_shake);
 		}
@@ -506,9 +523,13 @@ class TerrainScorchFXNugget : public FXNugget
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE(TerrainScorchFXNugget, "TerrainScorchFXNugget")
 public:
 
-	TerrainScorchFXNugget() : m_scorch(-1), m_radius(0)
+	TerrainScorchFXNugget() : m_scorch(-1), m_radius(0), m_stockRadius(-1.0f)
 	{
 	}
+
+	virtual Bool runsInBothViews() const override { return TRUE; }
+	Real getRadius() const { return m_radius; }
+	void setStockRadius(Real radius) { m_stockRadius = radius; }
 
 	virtual void doFXPos(const Coord3D *primary, const Matrix3D* /*primaryMtx*/, const Real /*primarySpeed*/, const Coord3D * /*secondary*/, const Real /*overrideRadius*/ ) const override
 	{
@@ -521,6 +542,9 @@ public:
 			{
 				scorch = GameClientRandomValue( SCORCH_1, SCORCH_4 );
 			}
+			if (logsFX())
+				fprintf(stderr, "[FXLIST] scorch classic %.0f modern %.0f\n", m_stockRadius >= 0.0f ? m_stockRadius : m_radius, m_radius);
+			GraphicsMaster::StockScorchRadius stock(m_stockRadius);	// GeneralsX @bugfix dhaap 28/12/2026 what the original list leaves (classic view)
 			TheGameClient->addScorch(primary, m_radius, (Scorches)scorch);
 		}
 		else
@@ -565,6 +589,7 @@ protected:
 private:
 	Int		m_scorch;
 	Real	m_radius;
+	Real	m_stockRadius;	///< GeneralsX @bugfix dhaap 28/12/2026 radius in the original list (0 = it leaves no mark), -1 = not overridden
 };
 EMPTY_DTOR(TerrainScorchFXNugget)
 
@@ -750,6 +775,10 @@ protected:
 				ParticleSystem *sys = TheParticleSystemManager->createParticleSystem(tmp);
 				if (sys)
 				{
+					// GeneralsX @bugfix dhaap 28/12/2026 the Reforged* layers (FXListGeneralsX.ini: embers, smoke, dust and heat rings) are not in
+					// the original game: hidden while the classic view is on
+					if (strncmp(m_name.str(), "Reforged", 8) == 0)
+						GraphicsMaster::markModernOnly((UnsignedInt)sys->getSystemID());
 					Coord3D newPos;
 					Real radius = m_radius.getValue();
 					Real angle = GameClientRandomValueReal( 0.0f, 2.0f * PI );
@@ -784,6 +813,7 @@ protected:
 						{
 							sys->setFlipbook(4, 4, 0.05f, 0.9f, "GXSmokeFB.tga");
 							sys->m_angleZ.setRange(-0.9f, 0.9f);	// its light is baked from above
+							sys->setTurnMode(ParticleSystem::TURN_FREE);	// GeneralsX @feature dhaap 28/12/2026 ModernSmokeLighting: the light follows the turn (applied when drawn)
 							sys->setSizeMultiplier(1.25f);
 						}
 						if (strstr(nm, "Lenzflare") != nullptr)
@@ -1036,6 +1066,55 @@ void FXList::clear()
 		deleteInstance(*it);
 	}
 	m_nuggets.clear();
+	for (FXNuggetList::iterator it = m_stock.begin(); it != m_stock.end(); ++it)
+	{
+		deleteInstance(*it);
+	}
+	m_stock.clear();
+	m_overridden = FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+// GeneralsX @bugfix dhaap 28/12/2026 Classic must be original: the lists FXListGeneralsX.ini re-declares lit the ground, shook the camera
+// and burnt the terrain their own way in the classic view too
+void FXList::beginOverride()
+{
+	if (m_overridden)
+	{
+		// declared twice: the original stays, the first override goes
+		for (FXNuggetList::iterator it = m_nuggets.begin(); it != m_nuggets.end(); ++it)
+			deleteInstance(*it);
+		m_nuggets.clear();
+		return;
+	}
+	m_stock.swap(m_nuggets);
+	m_overridden = TRUE;
+	m_stockScorch = 0.0f;
+	for (FXNuggetList::iterator it = m_stock.begin(); it != m_stock.end(); )
+	{
+		if (const TerrainScorchFXNugget *scorch = dynamic_cast<const TerrainScorchFXNugget *>(*it))
+			m_stockScorch = std::max(m_stockScorch, scorch->getRadius());
+		if ((*it)->runsInBothViews())
+		{
+			deleteInstance(*it);
+			it = m_stock.erase(it);
+		}
+		else
+			++it;
+	}
+}
+
+void FXList::endOverride()
+{
+	// no list of either file leaves more than one mark
+	for (FXNuggetList::iterator it = m_nuggets.begin(); it != m_nuggets.end(); ++it)
+		if (TerrainScorchFXNugget *scorch = dynamic_cast<TerrainScorchFXNugget *>(*it))
+			scorch->setStockRadius(m_stockScorch);
+}
+
+Bool FXList::runsStock() const
+{
+	return m_overridden && GraphicsMaster::isClassic();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1183,8 +1262,14 @@ void FXList::doFXPos(const Coord3D *primary, const Matrix3D* primaryMtx, const R
 		s_fuelAirDone = !s_nukeDone && fuelAir(primary);
 		s_fireballDone = !s_nukeDone && !s_fuelAirDone && fireball(primary);
 	}
+	const Bool stock = runsStock();	// GeneralsX @bugfix dhaap 28/12/2026 classic view: the original list
+	if (stock)
+		for (FXNuggetList::const_iterator it = m_stock.begin(); it != m_stock.end(); ++it)
+			(*it)->doFXPos(primary, primaryMtx, primarySpeed, secondary, overrideRadius);
 	for (FXNuggetList::const_iterator it = m_nuggets.begin(); it != m_nuggets.end(); ++it)
 	{
+		if (stock && !(*it)->runsInBothViews())
+			continue;
 		(*it)->doFXPos(primary, primaryMtx, primarySpeed, secondary, overrideRadius);
 	}
 	s_heavyBurstDone = FALSE;
@@ -1207,8 +1292,14 @@ void FXList::doFXObj(const Object* primary, const Object* secondary) const
 		s_fuelAirDone = !s_nukeDone && fuelAir(primary->getPosition());
 		s_fireballDone = !s_nukeDone && !s_fuelAirDone && fireball(primary->getPosition());
 	}
+	const Bool stock = runsStock();	// GeneralsX @bugfix dhaap 28/12/2026 classic view: the original list
+	if (stock)
+		for (FXNuggetList::const_iterator it = m_stock.begin(); it != m_stock.end(); ++it)
+			(*it)->doFXObj(primary, secondary);
 	for (FXNuggetList::const_iterator it = m_nuggets.begin(); it != m_nuggets.end(); ++it)
 	{
+		if (stock && !(*it)->runsInBothViews())
+			continue;
 
 		// HERE THE PRIMARY IS THE GUY RECEIVING THE FX, AND SECONDARY MIGHT BE THE GUY DEALING IT
 		(*it)->doFXObj(primary, secondary);
@@ -1262,9 +1353,10 @@ const FXList *FXListStore::findFXList(const char* name) const
 			if (strcmp(TheNameKeyGenerator->keyToName(it->first).str(), c) == 0)
 			{
 				FXList& fxl = it->second;
-				fxl.clear();
+				fxl.beginOverride();
 				fxl.setGXName(c);	// GeneralsX @feature dhaap 24/12/2026 ModernFireballs
 				ini->initFromINI(&fxl, TheFXListFieldParse);
+				fxl.endOverride();
 				return;
 			}
 		}

@@ -148,6 +148,11 @@ struct Tune
 	float flutter = 0.6f;
 	float wrap = 0.45f;		// foliage wrap lighting
 	float trans = 0.35f;	// foliage back-light transmission
+	// GeneralsX @feature dhaap 28/12/2026 ModernCoverGrounding (GX_COVERGROUND=sun,shade,length,tint)
+	float shadeSun = 0.45f;		// light the cast shadow takes away in the sun (linear light; x sun visibility)
+	float shadeAmb = 0.30f;		// light the contact occlusion takes away at the footprint, sun or shade
+	float shadeLen = 2.2f;		// longest lean of the shade away from the sun, in object heights
+	float groundTint = 0.7f;	// how far the foot of a stone / plant takes the colour of the ground under it
 };
 Tune s_tune;
 Bool s_tuneRead = FALSE;
@@ -169,6 +174,8 @@ void readTune()
 		s_tune.density = v[0]; s_tune.d0 = v[1]; s_tune.d1 = std::max(v[2], v[1] + 1.0f); s_tune.size = v[3];
 		s_tune.sway = v[4]; s_tune.flutter = v[5]; s_tune.wrap = v[6]; s_tune.trans = v[7];
 	}
+	if (const char *env = getenv("GX_COVERGROUND"))
+		sscanf(env, "%f,%f,%f,%f", &s_tune.shadeSun, &s_tune.shadeAmb, &s_tune.shadeLen, &s_tune.groundTint);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -443,15 +450,26 @@ void buildTwig(MeshBuilder &m, Rng &r, float cx, float cy, float len, float rad,
 		}
 }
 
-void buildKindMesh(int kind, MeshBuilder &m)
+// GeneralsX @feature dhaap 28/12/2026 ModernCoverGrounding: footprint of one stone / plant of a kind mesh (local units)
+struct Blob
+{
+	float x, y, radius, height;
+	float occlusion, cast;	// strength of the contact occlusion / of the cast shadow, 0..1
+};
+
+void buildKindMesh(int kind, MeshBuilder &m, std::vector<Blob> *blobs = nullptr)
 {
 	Rng r(0xC0FFEEu + kind * 7919u);
+	std::vector<Blob> none;
+	std::vector<Blob> &bl = blobs != nullptr ? *blobs : none;
 	switch (kind)
 	{
 	case K_GRASS:
 		buildTuft(m, r, 5, 0.38f, 0.42f, 0.72f, 0.19f, 0.55f);
+		bl.push_back({ 0.0f, 0.0f, 0.30f, 0.30f, 0.35f, 0.0f });	// thin blades: a faint shade at the roots, no cast shadow
 		break;
 	case K_SCRUB:
+		bl.push_back({ 0.04f, 0.10f, 0.50f, 0.42f, 0.7f, 0.6f });
 		// low woody shrub: a few leafy blobs on a short tuft of stiff stems
 		buildRock(m, r, 0, 0.00f, 0.00f, 0.42f, 0.60f, 0.35f, 0.0f, 0.95f, 0.55f, 0.0f);
 		buildRock(m, r, 0, 0.30f, 0.12f, 0.30f, 0.65f, 0.30f, 0.0f, 1.05f, 0.45f, 0.0f);
@@ -462,13 +480,17 @@ void buildKindMesh(int kind, MeshBuilder &m)
 		for (int i = 0; i < 4; ++i)
 		{
 			const float a = r.range(0.0f, 6.2831853f), d = 0.55f * sqrtf(r.next());
-			buildRock(m, r, 0, cosf(a) * d, sinf(a) * d, r.range(0.10f, 0.22f), r.range(0.45f, 0.7f), 0.30f, 0.25f,
+			const float rad = r.range(0.10f, 0.22f), squash = r.range(0.45f, 0.7f);
+			buildRock(m, r, 0, cosf(a) * d, sinf(a) * d, rad, squash, 0.30f, 0.25f,
 				r.range(0.85f, 1.15f), 0.0f, 1.0f, true);
+			bl.push_back({ cosf(a) * d, sinf(a) * d, rad, rad * squash * 1.5f, 0.8f, 0.8f });
 		}
 		break;
 	case K_ROCK:
 		buildRock(m, r, 1, 0.0f, 0.0f, 0.55f, 0.62f, 0.45f, 0.30f, 1.0f, 0.0f, 1.0f, true);
 		buildRock(m, r, 0, 0.55f, 0.20f, 0.14f, 0.6f, 0.30f, 0.25f, 0.95f, 0.0f, 1.0f, true);
+		bl.push_back({ 0.0f, 0.0f, 0.55f, 0.55f * 0.62f * 1.4f, 1.0f, 1.0f });
+		bl.push_back({ 0.55f, 0.20f, 0.14f, 0.14f * 0.6f * 1.5f, 0.8f, 0.8f });
 		break;
 	case K_TWIGS:
 		for (int i = 0; i < 4; ++i)
@@ -480,14 +502,55 @@ void buildKindMesh(int kind, MeshBuilder &m)
 	}
 }
 
+// GeneralsX @feature dhaap 28/12/2026 ModernCoverGrounding: the shade mesh of a kind (GroundCoverShadeVS). Per blob two
+// discs on the ground: the contact occlusion (tight around the footprint, stays in place) and the cast shadow (the
+// footprint, whose far side the vertex shader pulls away from the sun by the object's shadow length).
+// Vertex: position xy, normal xy = outward direction (0 at the centre), normal z = object height, colour a = shade,
+// "hard" = 1 for the cast shadow / 0 for the occlusion disc.
+void buildShadeMesh(const std::vector<Blob> &blobs, MeshBuilder &m)
+{
+	const int SEG = 10;
+	for (const Blob &b : blobs)
+		for (int part = 0; part < 2; ++part)
+		{
+			const float rIn = b.radius * (part == 0 ? 0.90f : 0.72f), rOut = b.radius * (part == 0 ? 1.45f : 1.08f);
+			const float strength = part == 0 ? b.occlusion : b.cast;
+			if (strength <= 0.0f)
+				continue;
+			const DWORD full = (DWORD)(((int)(strength * 255.0f + 0.5f)) << 24);
+			const float cast = (float)part;
+			const int base = (int)m.v.size();
+			MeshVtx c = { b.x, b.y, 0.0f, 0.0f, 0.0f, b.height, full, 0.0f, cast };
+			m.v.push_back(c);
+			for (int ring = 0; ring < 2; ++ring)
+				for (int k = 0; k < SEG; ++k)
+				{
+					const float a = k * 6.2831853f / SEG;
+					const float rr = ring == 0 ? rIn : rOut;
+					MeshVtx v = { b.x + cosf(a) * rr, b.y + sinf(a) * rr, 0.0f, cosf(a), sinf(a), b.height, ring == 0 ? full : 0u, 0.0f, cast };
+					m.v.push_back(v);
+				}
+			for (int k = 0; k < SEG; ++k)
+			{
+				const int k1 = (k + 1) % SEG;
+				m.tri(base, base + 1 + k, base + 1 + k1);
+				m.tri(base + 1 + k, base + 1 + SEG + k, base + 1 + SEG + k1);
+				m.tri(base + 1 + k, base + 1 + SEG + k1, base + 1 + k1);
+			}
+		}
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Placement data
 // ---------------------------------------------------------------------------------------------------------------------
-struct Inst	// stream 1 element (32 bytes): TEXCOORD1 float3, COLOR1 d3dcolor, TEXCOORD2 float4
+struct Inst	// stream 1 element (44 bytes): TEXCOORD1 float3, COLOR1 d3dcolor, TEXCOORD2 float4, TEXCOORD3 float3
 {
 	float x, y, z;
 	DWORD tint;
 	float scale, cs, sn, phase;
+	// GeneralsX @feature dhaap 28/12/2026 ModernCoverGrounding: terrain normal xy at the instance (shade discs lie on
+	// the tangent plane) and the ground colour under it, 5 bits per channel as r * 1024 + g * 32 + b
+	float nx, ny, ground;
 };
 
 struct Stored
@@ -523,6 +586,7 @@ struct State
 	IDirect3DIndexBuffer8 *meshIB = nullptr;
 	IDirect3DVertexBuffer8 *instVB[K_COUNT] = {};
 	Int meshBase[K_COUNT] = {}, meshVerts[K_COUNT] = {}, meshStart[K_COUNT] = {}, meshTris[K_COUNT] = {};
+	Int shadeBase[K_COUNT] = {}, shadeVerts[K_COUNT] = {}, shadeStart[K_COUNT] = {}, shadeTris[K_COUNT] = {};	// ModernCoverGrounding
 	UnsignedInt frame = 0;
 };
 State s;
@@ -539,8 +603,21 @@ const DWORD s_decl[] = {
 	D3DVSD_REG(D3DVSDE_TEXCOORD1, D3DVSDT_FLOAT3),
 	D3DVSD_REG(D3DVSDE_SPECULAR, D3DVSDT_D3DCOLOR),
 	D3DVSD_REG(D3DVSDE_TEXCOORD2, D3DVSDT_FLOAT4),
+	D3DVSD_REG(D3DVSDE_TEXCOORD3, D3DVSDT_FLOAT3),	// GeneralsX @feature dhaap 28/12/2026 ModernCoverGrounding
 	D3DVSD_END()
 };
+
+// GeneralsX @feature dhaap 28/12/2026 ModernCoverGrounding: contact shade programs (not G-buffer writers: a blended
+// draw must leave the normal / depth target alone)
+ShaderProgramClass *s_shadePrograms[2] = {};	// [shadow]
+ShaderProgramClass *shadeProgram(Bool shadow)
+{
+	const int i = shadow ? 1 : 0;
+	if (s_shadePrograms[i] == nullptr)
+		s_shadePrograms[i] = ShaderProgramClass::Create(shadow ? "GroundCoverShadeShadow" : "GroundCoverShade", W3DShaderBytecode::GroundCoverShadeVS,
+			shadow ? W3DShaderBytecode::GroundCoverShadeShadowPS : W3DShaderBytecode::GroundCoverShadePS, s_decl);
+	return s_shadePrograms[i];
+}
 
 ShaderProgramClass *program(Bool shadow, Bool hdr, Bool gbuf)
 {
@@ -866,6 +943,10 @@ void build(BaseHeightMapRenderObjClass &terrain, WorldHeightMap *map)
 					st.inst.scale = scale;
 					st.inst.cs = cosf(yaw); st.inst.sn = sinf(yaw);
 					st.inst.phase = r.next();
+					st.inst.nx = nrm.x;
+					st.inst.ny = nrm.y;
+					st.inst.ground = floorf(std::min(31.0f, gr * 31.0f + 0.5f)) * 1024.0f + floorf(std::min(31.0f, gg * 31.0f + 0.5f)) * 32.0f +
+						floorf(std::min(31.0f, gb * 31.0f + 0.5f));
 					st.rank = unit(hash4(hh, 53, k, 59));
 					st.mask = mi;
 					chunk.kind[k].push_back(st);
@@ -918,6 +999,20 @@ Bool createResources()
 		if (s_log) fprintf(stderr, "[ModernGroundCover] mesh %d: %d verts %d tris\n", (int)k, (int)m.v.size(), (int)s.meshTris[k]);
 		all.v.insert(all.v.end(), m.v.begin(), m.v.end());
 		all.idx.insert(all.idx.end(), m.idx.begin(), m.idx.end());	// local indices (base vertex per draw)
+	}
+	// GeneralsX @feature dhaap 28/12/2026 ModernCoverGrounding: shade meshes after the kind meshes, same buffers
+	for (Int k = 0; k < K_COUNT; ++k)
+	{
+		MeshBuilder unused, m;
+		std::vector<Blob> blobs;
+		buildKindMesh(k, unused, &blobs);
+		buildShadeMesh(blobs, m);
+		s.shadeBase[k] = (Int)all.v.size();
+		s.shadeVerts[k] = (Int)m.v.size();
+		s.shadeStart[k] = (Int)all.idx.size();
+		s.shadeTris[k] = (Int)m.idx.size() / 3;
+		all.v.insert(all.v.end(), m.v.begin(), m.v.end());
+		all.idx.insert(all.idx.end(), m.idx.begin(), m.idx.end());
 	}
 	BYTE *p = nullptr;
 	if (FAILED(dev->CreateVertexBuffer((UINT)(all.v.size() * sizeof(MeshVtx)), D3DUSAGE_WRITEONLY, 0, D3DPOOL_MANAGED, &s.meshVB)) ||
@@ -1100,7 +1195,10 @@ void W3DGroundCover::draw(CameraClass &camera, BaseHeightMapRenderObjClass &terr
 	Vector4 wind[3];
 	W3DTreeBuffer::getWindConstants(wind, true);
 	DX8Wrapper::Set_VS_Constants(20, wind, 3);
-	const Vector4 misc(DX8Wrapper::Get_DX8_Render_State(D3DRS_RANGEFOGENABLE) ? 1.0f : 0.0f, s_tune.sway, s_tune.flutter, 0.0f);
+	// GeneralsX @feature dhaap 28/12/2026 ModernCoverGrounding: w = ground tint at the foot (0 = off, as before)
+	const Bool grounding = TheGlobalData->isModernCoverGrounding();
+	const Vector4 misc(DX8Wrapper::Get_DX8_Render_State(D3DRS_RANGEFOGENABLE) ? 1.0f : 0.0f, s_tune.sway, s_tune.flutter,
+		grounding ? s_tune.groundTint : 0.0f);
 	DX8Wrapper::Set_VS_Constants(SM3_VS_FEATURE_BASE + 8, &misc, 1);
 	Vector4 shroudUV(0.0f, 0.0f, 0.0f, 0.0f);
 	if (shroudTex != nullptr)
@@ -1144,8 +1242,64 @@ void W3DGroundCover::draw(CameraClass &camera, BaseHeightMapRenderObjClass &terr
 	if (shadows)
 		SunShadowMapClass::Apply_Receiver();
 
-	// ---- instanced draws (raw d3d8 streams + d3d9 stream frequency) ----
 	IDirect3DDevice8 *dev = DX8Wrapper::_Get_D3D_Device8();
+	// ---- GeneralsX @feature dhaap 28/12/2026 ModernCoverGrounding: contact shade on the terrain, before the scatter ----
+	// One shade mesh per kind with the kind's instance stream, multiplied into the terrain colour (GroundCoverShadeVS / PS).
+	ShaderProgramClass *shade = grounding ? shadeProgram(shadows) : nullptr;
+	if (shade != nullptr && !shade->Has_Failed())
+	{
+		ShaderClass ss(ShaderClass::_PresetOpaqueShader);
+		ss.Set_Cull_Mode(ShaderClass::CULL_MODE_DISABLE);
+		ss.Set_Depth_Mask(ShaderClass::DEPTH_WRITE_DISABLE);
+		ss.Set_Src_Blend_Func(ShaderClass::SRCBLEND_ZERO);
+		ss.Set_Dst_Blend_Func(ShaderClass::DSTBLEND_SRC_COLOR);
+		ss.Set_Texturing(ShaderClass::TEXTURING_DISABLE);
+		DX8Wrapper::Set_Shader(ss);
+		if (DX8Wrapper::Set_Program(shade))
+		{
+			DX8Wrapper::Apply_Render_State_Changes();
+			if (DX8Wrapper::Get_Program() == shade)
+			{
+				const Vector4 sp(s_tune.shadeSun, s_tune.shadeAmb, ShaderProgramClass::Is_HDR_Linear() ? 1.0f : 1.0f / 2.2f, 0.0f);
+				DX8Wrapper::Set_PS_Constants(SM3_PS_FEATURE_BASE, &sp, 1);
+				if (shadows)
+					SunShadowMapClass::Apply_Receiver();
+				dev->SetStreamSource(0, s.meshVB, sizeof(MeshVtx));
+				for (Int k = 0; k < K_COUNT; ++k)
+				{
+					if (counts[k] == 0 || s.shadeTris[k] == 0 || !(s_kindMask & (1u << k)))
+						continue;
+					const Vector4 sv(s_kind[k].sink, s_tune.shadeLen, 0.06f, 1.2e-5f);
+					DX8Wrapper::Set_VS_Constants(SM3_VS_FEATURE_BASE + 19, &sv, 1);
+					dev->SetIndices(s.meshIB, (UINT)s.shadeBase[k]);
+					dev->SetStreamSource(1, s.instVB[k], sizeof(Inst));
+					if (!GXBridge::Set_Instancing((unsigned)counts[k]))
+						break;
+					dev->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, 0, (UINT)s.shadeVerts[k], (UINT)s.shadeStart[k], (UINT)s.shadeTris[k]);
+					GXBridge::Clear_Instancing();
+				}
+				GXBridge::Clear_Instancing();
+			}
+		}
+		// back to the scatter program and its pixel constants
+		DX8Wrapper::Set_Shader(shader);
+		if (!DX8Wrapper::Set_Program(prog))
+		{
+			DX8Wrapper::Clear_Program();
+			return;
+		}
+		DX8Wrapper::Apply_Render_State_Changes();
+		if (DX8Wrapper::Get_Program() != prog)
+		{
+			DX8Wrapper::Clear_Program();
+			return;
+		}
+		DX8Wrapper::Set_PS_Constants(SM3_PS_FEATURE_BASE, &ps[1], 1);
+		if (shadows)
+			SunShadowMapClass::Apply_Receiver();
+	}
+
+	// ---- instanced draws (raw d3d8 streams + d3d9 stream frequency) ----
 	dev->SetStreamSource(0, s.meshVB, sizeof(MeshVtx));
 	for (Int k = 0; k < K_COUNT; ++k)
 	{

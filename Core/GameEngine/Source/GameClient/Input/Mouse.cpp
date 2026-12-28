@@ -640,6 +640,12 @@ void Mouse::onResolutionChanged()
 
 	m_tooltipDisplayString->setWordWrap(120);
 
+	// GeneralsX @bugfix Claude 28/12/2026 The cursor is confined to the rectangle the window had when it was captured.
+	// A full screen resolution change moves and resizes the window inside the Direct3D reset, where the window messages
+	// that would refresh the capture do not reach the game (DXVK filters them): the cursor stayed confined to the old
+	// rectangle, or was no longer confined at all. Capture again for the window as it is now.
+	refreshCursorCapture();
+
 }
 
 //-------------------------------------------------------------------------------------------------

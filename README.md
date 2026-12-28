@@ -11,7 +11,7 @@ This repository holds the source code of the game and the renderer. There are no
 ## Install
 
 - **Mac:** download [GeneralsX-Modern-macOS.dmg](https://github.com/dhaap/GeneralsX-Modern/releases/latest/download/GeneralsX-Modern-macOS.dmg), drag the app to Applications and open it. Needs an Apple silicon Mac with macOS 26.
-- **Windows:** download and run [GeneralsX-Modern-Windows-setup.exe](https://github.com/dhaap/GeneralsX-Modern/releases/latest/download/GeneralsX-Modern-Windows-setup.exe). Needs a driver with Vulkan 1.3.
+- **Windows:** download and run [GeneralsX-Modern-Windows-setup.exe](https://github.com/dhaap/GeneralsX-Modern/releases/latest/download/GeneralsX-Modern-Windows-setup.exe). Setup asks where to install: it copies your game, about 3 GB, into that folder, which can be on any drive. Needs a driver with Vulkan 1.3.
 - **Linux:** download [GeneralsX-Modern-Linux-x86_64.tar.gz](https://github.com/dhaap/GeneralsX-Modern/releases/latest/download/GeneralsX-Modern-Linux-x86_64.tar.gz), extract it and run `./install.sh`. Needs x86_64, glibc 2.39 or newer (Ubuntu 24.04, Fedora 40, SteamOS 3.6) and a driver with Vulkan 1.3.
 
 All three find your Zero Hour, or ask for its folder, and copy it to a folder of their own. The original is only read. The Mac and Windows files are not signed, so the first start needs a confirmation: System Settings, Privacy & Security, Open Anyway on a Mac; More info, Run anyway on Windows.
@@ -80,12 +80,12 @@ Built in Docker on Ubuntu 24.04, together with the DXVK fork the modern look nee
 
 ```bash
 python3 -m pip install dmgbuild
-./scripts/installer/macos/build-dmg.sh 1.1.1
+./scripts/installer/macos/build-dmg.sh 1.1.2
 
 ./scripts/build/windows/package-windows.sh
-./scripts/installer/windows/build-setup.sh 1.1.1
+./scripts/installer/windows/build-setup.sh 1.1.2
 
-./scripts/installer/linux/build-tarball.sh 1.1.1
+./scripts/installer/linux/build-tarball.sh 1.1.2
 ```
 
 The first makes the disk image from the macOS build. The other two make the Windows setup program from the Windows build, with NSIS in Docker. The last packs the Linux build, its libraries and `install.sh` into one archive.

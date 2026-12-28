@@ -58,7 +58,7 @@ float4 Blast(float4 tex, float4 tint)
 	float t = saturate(tex.a * lerp(0.55, 1.08, k));
 	float3 c = BlastRamp(t) * lerp(tint.rgb / r, float3(1.0, 1.0, 1.0), smoothstep(0.08, 0.35, k));	// heroic red fire stays red
 	c *= r * (1.0 + 0.8 * SoftParams.w * smoothstep(0.58, 0.95, t));
-	float a = tex.g * saturate(r * 3.0);	// additive systems do not animate their alpha
+	float a = tex.g * saturate(r * 3.0) * tint.a;	// additive systems do not animate their alpha (W3DParticleSys sets 1, or the fade of a stock flame)
 	return float4(c * a, a * lerp(1.0, a, 0.85));	// thin edges glow more than they hide: a flame's edge, not a cut-out
 }
 

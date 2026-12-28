@@ -850,7 +850,13 @@ void DX8Wrapper::Shutdown()
 	}
 
 	if (D3D8Lib) {
+#ifndef _WIN32
 		FreeLibrary(D3D8Lib);
+#endif
+		// GeneralsX @bugfix Claude 28/12/2026 On Windows the library stays loaded. Game systems that are torn down after
+		// the display (the particle system manager) still hold textures, and releasing one called into the unloaded
+		// d3d8.dll: an access violation, and so a crash report, at every exit of the game. This runs once, when the game
+		// ends; Windows unloads the library with the process.
 		D3D8Lib = nullptr;
 	}
 
@@ -3259,7 +3265,13 @@ IDirect3DTexture8 * DX8Wrapper::_Create_DX8_ZTexture
 
 	DX8_ErrorCode(ret);
 
-	texture->AddRef(); // don't release this texture
+	// GeneralsX @bugfix Claude 28/12/2026 An extra AddRef() stood here ("don't release this texture"). Nothing ever
+	// released it, so every depth texture outlived its ZTextureClass: the water's reflection depth buffer, in the
+	// default pool. Direct3D refuses to reset a device while a default-pool resource is alive, so with Microsoft's own
+	// Direct3D 8 (the classic graphics on Windows) every resolution change and every lost device ended in a reset that
+	// failed for good: the picture froze and the game no longer reacted. DXVK does not count such resources
+	// (d3d9.countLosableResources = False), which hid it there. The ZTextureClass owns the one reference CreateTexture
+	// returns, like every other texture.
 
 	// Just return the texture, no reduction
 	// allowed for render targets.

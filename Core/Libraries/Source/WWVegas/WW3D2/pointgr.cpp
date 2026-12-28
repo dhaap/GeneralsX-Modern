@@ -103,7 +103,8 @@ static void Write_Billboard_Offset(unsigned char* dst, int vertex, bool quads)
 	const Vector3 d = VertexLoc[vertex] - center;
 	const float len = sqrtf(d.X * d.X + d.Y * d.Y);
 	const float scale = (len > 1e-6f) ? 1.41421356f / len : 0.0f;
-	n->Set(d.X * scale, d.Y * scale, 1.0f);
+	// GeneralsX @feature dhaap 28/12/2026 + 4 x the corner index: SoftParticleLitVS works out the sprite's own axes from it
+	n->Set(d.X * scale, d.Y * scale, 1.0f + 4.0f * (float)(vertex & 3));
 }
 
 // Some DX 8 variables
@@ -606,7 +607,7 @@ void PointGroupClass::Render(RenderInfoClass &rinfo)
 					// GeneralsX @feature dhaap 26/12/2026 flipbook blending: normal.z = 2 + share of the next cell, uv 1 = its corner
 					if (blend && blend[i >> 2] != 0) {
 						const unsigned next = (current_frame[i >> 2] + 1u) & ~(0xFFFFFFFF << (FrameRowColumnCountLog2 + FrameRowColumnCountLog2));
-						((Vector3*)(vb + fvfinfo.Get_Normal_Offset()))->Z = 2.0f + blend[i >> 2] * (1.0f / 255.0f);
+						((Vector3*)(vb + fvfinfo.Get_Normal_Offset()))->Z = 2.0f + blend[i >> 2] * (1.0f / 255.0f) + 4.0f * (float)(i & 3);
 						*(Vector2*)(vb + fvfinfo.Get_Tex_Offset(1)) = _QuadVertexUVFrameTable[FrameRowColumnCountLog2][next * 4 + (i & 3)];
 					}
 				}

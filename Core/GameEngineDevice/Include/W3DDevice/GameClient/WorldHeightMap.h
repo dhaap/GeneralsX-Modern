@@ -310,6 +310,31 @@ public:  // height map info.
 	/// base tile index of a height map cell (tile >> 2 lies in [firstTile, firstTile + numTiles) of its texture class), -1 outside
 	Int getTileNdxGX(Int x, Int y) const { const Int n = y * m_width + x; return (m_tileNdxes && n >= 0 && n < m_dataSize) ? m_tileNdxes[n] : -1; }
 	TileData *getSourceTileGX(UnsignedInt ndx) { return getSourceTile(ndx); }	// GeneralsX @feature dhaap 10/12/2026 ModernGroundCover: ground colour per cell
+	// GeneralsX @feature dhaap 28/12/2026 ModernTerrainBorders: the two tile layers of a height map cell (x, y in full map
+	// indices, as getTileNdxGX). blendTile = -1 without a blend; alpha = blend weight at the corners (x,y) (x+1,y) (x+1,y+1)
+	// (x,y+1), 0 or 255; special = cliff-stretched uvs, a custom blend edge or a 3-way blend on top (layers not derivable
+	// from the cell position alone).
+	Bool getCellLayersGX(Int x, Int y, Int *baseTile, Int *blendTile, UnsignedByte alpha[4], Bool *special)
+	{
+		const Int n = y * m_width + x;
+		if (!m_tileNdxes || !m_blendTileNdxes || x < 0 || y < 0 || x >= m_width || n < 0 || n >= m_dataSize)
+			return false;
+		*baseTile = m_tileNdxes[n];
+		*blendTile = -1;
+		alpha[0] = alpha[1] = alpha[2] = alpha[3] = 0;
+		*special = (m_cliffInfoNdxes && m_cliffInfoNdxes[n] != 0) || (m_extraBlendTileNdxes && m_extraBlendTileNdxes[n] != 0);
+		const Short b = m_blendTileNdxes[n];
+		if (b != 0)
+		{
+			float U[4], V[4];
+			Bool flip = false;
+			*blendTile = m_blendedTiles[b].blendNdx;
+			if (m_blendedTiles[b].customBlendEdgeClass >= 0)
+				*special = true;
+			getAlphaUVData(x - m_drawOriginX, y - m_drawOriginY, U, V, alpha, &flip);
+		}
+		return true;
+	}
 
 public:  // tile and texture info.
 	void setTextureLOD(Int lod);	///< set maximum lod level sent to the hardware.

@@ -265,6 +265,13 @@ Bool W3DProjectedShadowManager::ReAcquireResources()
 
 	///@todo: We should allocate our render target pool here.
 
+	// GeneralsX @bugfix Claude 28/12/2026 After a device reset this runs twice: the terrain's cleanup hook calls the
+	// shadow manager, and the shadow manager is a cleanup hook of its own as well. The second run overwrote the index
+	// buffer and the render target of the first. The lost index buffer is a default-pool resource, and Direct3D refuses
+	// to reset a device while one is alive: with Microsoft's own Direct3D 8 (the classic graphics on Windows) the second
+	// resolution change of a session froze the game. Release first, as W3DVolumetricShadowManager does.
+	ReleaseResources();
+
 	DEBUG_ASSERTCRASH(m_dynamicRenderTarget == nullptr, ("Acquire of existing shadow render target"));
 
 	m_renderTargetHasAlpha=TRUE;

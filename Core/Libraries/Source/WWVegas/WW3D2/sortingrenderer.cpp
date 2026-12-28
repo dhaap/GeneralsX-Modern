@@ -418,7 +418,7 @@ static void Apply_Soft_Particle(SortingNodeStruct* state)
 	if (state->soft_particle) {
 		// RenderStateStruct stores world/view transposed (see Insert_Triangles)
 		const Matrix4x4 world_view=state->sorting_state.view.Transpose()*state->sorting_state.world.Transpose();
-		if (SoftParticlesClass::Begin(state->sorting_state.shader,world_view,state->soft_size)) return;
+		if (SoftParticlesClass::Begin(state->sorting_state.shader,world_view,state->soft_size,state->sorting_state.Textures[0])) return;	// GeneralsX @feature dhaap 28/12/2026 + the texture (light vector sprites)
 	}
 	SoftParticlesClass::End();
 }

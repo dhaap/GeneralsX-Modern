@@ -122,8 +122,12 @@ include(cmake/miniaudio.cmake)
 
 # GeneralsX @feature dhaap 27/12/2026 Version of the GeneralsX Modern mod: the single definition. Shown in the main menu and
 # compared with the release tags (vMAJOR.MINOR.PATCH) of github.com/dhaap/GeneralsX-Modern by the update checker.
-# Release builds pass -DGENERALSX_MODERN_VERSION=<the tag without the v>.
-set(GENERALSX_MODERN_VERSION "1.1.1" CACHE STRING "GeneralsX Modern version (MAJOR.MINOR.PATCH, no leading v)")
+# Not a cache variable: an existing build folder would keep showing the version it was first configured with.
+# For update checker tests: -DGENERALSX_MODERN_VERSION_OVERRIDE=1.0.0
+set(GENERALSX_MODERN_VERSION "1.1.2")
+if(GENERALSX_MODERN_VERSION_OVERRIDE)
+    set(GENERALSX_MODERN_VERSION "${GENERALSX_MODERN_VERSION_OVERRIDE}")
+endif()
 if(NOT GENERALSX_MODERN_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
     message(FATAL_ERROR "GENERALSX_MODERN_VERSION must look like 1.2.3, got '${GENERALSX_MODERN_VERSION}'")
 endif()

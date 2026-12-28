@@ -1,6 +1,6 @@
 // FILE: GeneralsXModernVersion.h (generated from GeneralsXModernVersion.h.in by CMake, do not edit) /////////////////
 // GeneralsX @feature dhaap 27/12/2026 Version and home of the GeneralsX Modern mod. The version comes from the CMake
-// cache variable GENERALSX_MODERN_VERSION; release tags of the repository are "v" + this string.
+// variable GENERALSX_MODERN_VERSION; release tags of the repository are "v" + this string.
 
 #pragma once
 

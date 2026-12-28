@@ -210,6 +210,10 @@ public:
 	Bool getModernDustTrails(Bool defaultVal = FALSE) const; // GeneralsX @feature dhaap 08/12/2026 ModernDustTrails: vehicle dust trails + softer track marks
 	Bool getModernJetVapor(Bool defaultVal = FALSE) const; // GeneralsX @feature dhaap 10/12/2026 ModernJetVapor: wing vapor / tip streaks on jets in hard turns
 	Bool getModernSmoke(Bool defaultVal = FALSE) const; // GeneralsX  dhaap 24/12/2026 ModernSmoke
+	Bool getModernSmokeLighting(Bool defaultVal = FALSE) const; // GeneralsX @feature dhaap 28/12/2026 ModernSmokeLighting: smoke and dust flipbooks lit from the sun, sky and fire through baked light vectors
+	Bool getModernFlames(Bool defaultVal = FALSE) const; // GeneralsX @feature dhaap 28/12/2026 ModernFlames: stock flame sprites (flame throwers, building and wreck fires) drawn as burning gas from the fire flipbook
+	Bool getModernFireballLights(Bool defaultVal = FALSE) const; // GeneralsX @feature dhaap 28/12/2026 ModernFireballLights: the burning gas of an explosion and the flames of a flame thrower light the ground and what stands around them, flickering and dying with the fire
+	Bool getModernParticleVariation(Bool defaultVal = FALSE) const; // GeneralsX @feature dhaap 28/12/2026 ModernParticleVariation: every smoke, dust and fire emitter gets its own size, lifetime, tint and turn, so repeated effects are not clones
 	Bool getModernMissileLaunch(Bool defaultVal = FALSE) const; // GeneralsX @feature dhaap 24/12/2026 ModernMissileLaunch
 	Bool getModernEffekseer(Bool defaultVal = FALSE) const; // GeneralsX @feature dhaap 27/12/2026 ModernEffekseer
 	Bool getModernFireballs(Bool defaultVal = FALSE) const; // GeneralsX @feature dhaap 24/12/2026 ModernFireballs
@@ -235,6 +239,8 @@ public:
 	Bool getModernMeshAO(Bool defaultVal = FALSE) const; // GeneralsX @feature dhaap 27/12/2026 ModernMeshAO
 	Bool getModernTerrainMesh(Bool defaultVal = FALSE) const; // GeneralsX @feature dhaap 10/12/2026 ModernTerrainMesh: refined terrain mesh
 	Bool getModernTerrainTransitions(Bool defaultVal = FALSE) const; // GeneralsX @feature dhaap 10/12/2026 ModernTerrainTransitions
+	Bool getModernTerrainBorders(Bool defaultVal = FALSE) const; // GeneralsX @feature dhaap 28/12/2026 ModernTerrainBorders
+	Bool getModernCoverGrounding(Bool defaultVal = FALSE) const; // GeneralsX @feature dhaap 28/12/2026 ModernCoverGrounding
 	Bool getModernPropVariation(Bool defaultVal = FALSE) const; // GeneralsX @feature dhaap 10/12/2026 ModernPropVariation
 	Bool getModernShadowSoftness(Bool defaultVal = FALSE) const; // GeneralsX @feature dhaap 11/12/2026 ModernShadowSoftness
 	Bool getModernMotion(Bool defaultVal = FALSE) const; // GeneralsX @feature dhaap 11/12/2026 ModernMotion

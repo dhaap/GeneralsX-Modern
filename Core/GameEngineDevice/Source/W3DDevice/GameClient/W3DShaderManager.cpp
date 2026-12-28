@@ -83,6 +83,7 @@
 #include "W3DDevice/GameClient/W3DShaderBytecode.h"
 #include "W3DDevice/GameClient/WorldHeightMap.h"
 #include "Common/MapObject.h"
+#include "Common/ThingTemplate.h"	// GeneralsX @feature dhaap 28/12/2026 ModernTerrainBorders (map structures)
 #include "GameLogic/ScriptEngine.h"	// GeneralsX @feature dhaap 08/12/2026 ModernTerrainMaterials (breeze direction)
 #include "WW3D2/d3d9bridge.h"	// GeneralsX @feature dhaap 08/12/2026 ModernTerrainMaterials (samplers 9-15)
 #include "W3DDevice/GameClient/TerrainTex.h"	// GeneralsX @feature dhaap 08/12/2026 ModernTerrainMaterials (TILE_OFFSET)
@@ -2500,6 +2501,21 @@ private:
 	Int m_matIdH;							///< height of one half
 	Bool m_matBound;
 	const MatEntry *m_roadMat;				///< material of the road type being drawn (drawModulate), or null
+	// GeneralsX @feature dhaap 28/12/2026 ModernTerrainBorders: per-map cell map (s5) + warp permission in the alpha of
+	// the normal map, see updateBorderMap / TerrainBorders.hlsli
+	enum { BORDER_REACH = 3 };	///< cells the border warp may move the blend mask at most
+	Bool updateBorderMap(WorldHeightMap *map);
+	void releaseBorderMap();
+	void setBorderConstants(Bool on);
+	static const Real *borderTuning();
+	Bool isNaturalClass(const char *className);
+	IDirect3DTexture8 *m_borderTex;			///< width x 2 height texels: top = base layer of the cell, bottom = blend layer
+	WorldHeightMap *m_borderMap;			///< map the cell map was built for (also set after a failed build)
+	Int m_borderAtlasH;
+	Int m_borderClasses;
+	Int m_borderTexW;
+	Int m_borderTexH;
+	std::vector<UnsignedByte> m_borderPerm;	///< per height map vertex: how far the border warp may reach (0 = keep the original)
 } terrainShaderSM3;
 
 W3DShaderInterface *TerrainSM3ShaderList[]=
@@ -2596,6 +2612,7 @@ ShaderProgramClass *TerrainShaderSM3::getGBufProgram(int idx)
 
 void TerrainShaderSM3::releaseNormalMap()
 {
+	releaseBorderMap();	// GeneralsX @feature dhaap 28/12/2026 ModernTerrainBorders (same size, permission in the normal map alpha)
 	SAFE_RELEASE(m_normalTex);
 	delete [] m_heights;
 	m_heights = nullptr;
@@ -2651,7 +2668,9 @@ Bool TerrainShaderSM3::writeNormalRows(const UnsignedByte *data, Int y0, Int y1)
 			const Int r = WWMath::Clamp_Int((Int)(n.X * 127.5f + 128.0f), 0, 255);
 			const Int g = WWMath::Clamp_Int((Int)(n.Y * 127.5f + 128.0f), 0, 255);
 			const Int b = WWMath::Clamp_Int((Int)(n.Z * 127.5f + 128.0f), 0, 255);
-			dst[x] = 0xFF000000u | ((DWORD)r << 16) | ((DWORD)g << 8) | (DWORD)b;
+			// GeneralsX @feature dhaap 28/12/2026 ModernTerrainBorders: alpha = warp permission of this vertex (0 without a cell map)
+			const DWORD perm = ((Int)m_borderPerm.size() == m_width * m_height) ? m_borderPerm[x + y * m_width] : 0u;
+			dst[x] = (perm << 24) | ((DWORD)r << 16) | ((DWORD)g << 8) | (DWORD)b;
 		}
 	}
 	m_normalTex->UnlockRect(0);
@@ -2933,6 +2952,276 @@ IDirect3DTexture8 *TerrainShaderSM3::getSetTexture(Int set)
 			fprintf(stderr, "[ModernTerrainMaterials] %s missing or unreadable: set skipped\n", texName);
 	}
 	return s.tex;
+}
+
+// GeneralsX @feature dhaap 28/12/2026 ModernTerrainBorders -------------------------------------------------------------
+// The blend between two ground types is a vertex alpha: a straight ramp across one 10-unit cell, so borders run along
+// the cell grid in ruler-straight pieces. The pixel shader cannot bend them, because a pixel only knows the two tile
+// layers of its own cell. This cell map gives it the layers of ANY cell: per cell the atlas block (column, row, width in
+// tiles) of the base and of the blend texture class plus the four corner alphas. A texture class tiles by cell position
+// (WorldBuilder: tile = first + (x / 2) % width + width * ((y / 2) % width), quadrant from x & 1, y & 1), so the shader
+// can sample "class of cell c' at this pixel's own position" and read the blend mask at a world-space warped position
+// while the painted tile content stays where it is. Cells whose layers do not follow that rule (cliff-stretched uvs,
+// custom blend edges, 3-way blends, irregular tile indices) and cells of built ground (asphalt, concrete, cobble, or no
+// material) are marked: the warp permission (alpha of the normal map, per vertex) is 0 on their corners and grows with
+// the distance to them, so those cells, their borders and everything the map maker drew straight on purpose stay
+// exactly as they are.
+void TerrainShaderSM3::releaseBorderMap()
+{
+	SAFE_RELEASE(m_borderTex);
+	m_borderMap = nullptr;
+	m_borderAtlasH = 0;
+	m_borderClasses = 0;
+	m_borderTexW = 0;
+	m_borderTexH = 0;
+	m_borderPerm.clear();
+}
+
+Bool TerrainShaderSM3::isNaturalClass(const char *className)
+{
+	std::string name(className);
+	for (char &ch : name)
+		ch = (char)tolower((unsigned char)ch);
+	std::map<std::string, MatEntry>::const_iterator it = m_matTable.find(name);
+	if (it != m_matTable.end() && validSet(it->second.set))
+	{
+		const std::string &set = m_matLib[it->second.set].name;
+		return set == "sand" || set == "sandripple" || set == "dirt" || set == "rock" || set == "grass" || set == "grassdirt" ||
+			set == "gravel" || set == "snow";
+	}
+	if (m_matState == 1)
+		return FALSE;	// the table knows every stock type: unknown = wood, crops, modded
+	// without the material library: by name
+	static const char *const built[] = { "asphalt", "concrete", "cobble", "road", "sidewalk", "parking", "wood", "crop", "urban", "pave", "tile", "brick" };
+	for (const char *b : built)
+		if (name.find(b) != std::string::npos)
+			return FALSE;
+	static const char *const natural[] = { "sand", "dirt", "grass", "rock", "cliff", "desert", "dune", "mud", "gravel", "snow", "beach", "soil", "rugged" };
+	for (const char *n : natural)
+		if (name.find(n) != std::string::npos)
+			return TRUE;
+	return FALSE;
+}
+
+Bool TerrainShaderSM3::updateBorderMap(WorldHeightMap *map)
+{
+	if (map == nullptr || m_normalTex == nullptr || map != m_map)
+		return FALSE;
+	const Int atlasH = map->getTerrainTexHeightGX();
+	const Int classes = map->getNumTextureClassesGX();
+	if (atlasH <= 0 || classes <= 0)
+		return FALSE;
+	if (map == m_borderMap && atlasH == m_borderAtlasH && classes == m_borderClasses)
+		return m_borderTex != nullptr;	// built, or failed for this map
+	releaseBorderMap();
+	m_borderMap = map;
+	m_borderAtlasH = atlasH;
+	m_borderClasses = classes;
+
+	const Int w = m_width, h = m_height;	// height map vertices; cell (x, y) spans vertices x..x+1, y..y+1
+	const Int pitch = TILE_PIXEL_EXTENT + TILE_OFFSET;
+	struct ClassInfo { Int col, row, width; Bool ok, natural; };
+	std::vector<ClassInfo> ci(classes);
+	Int maxTile = 0;
+	for (Int c = 0; c < classes; ++c)
+	{
+		const TXTextureClass &tc = map->getTextureClassGX(c);
+		const Int px = tc.positionInTexture.x - TILE_OFFSET / 2, py = tc.positionInTexture.y - TILE_OFFSET / 2;
+		ci[c].col = px / pitch;
+		ci[c].row = py / pitch;
+		ci[c].width = tc.width;
+		ci[c].ok = tc.width > 0 && tc.width < 64 && tc.firstTile >= 0 && px >= 0 && py >= 0 && (px % pitch) == 0 && (py % pitch) == 0 &&
+			ci[c].col < 256 && ci[c].row < 256;
+		ci[c].natural = isNaturalClass(tc.name.str());
+		if (tc.firstTile >= 0)
+			maxTile = std::max(maxTile, tc.firstTile + tc.numTiles);
+	}
+	std::vector<Int> tileClass(maxTile + 1, -1);
+	for (Int c = 0; c < classes; ++c)
+	{
+		const TXTextureClass &tc = map->getTextureClassGX(c);
+		for (Int t = tc.firstTile; t >= 0 && t < tc.firstTile + tc.numTiles && t <= maxTile; ++t)
+			tileClass[t] = c;
+	}
+	// class of a tile index when the tile is the one WorldBuilder picks for this cell position, else -1
+	auto regularClass = [&](Int tile, Int x, Int y) -> Int {
+		if (tile < 0 || (tile >> 2) > maxTile)
+			return -1;
+		const Int c = tileClass[tile >> 2];
+		if (c < 0 || !ci[c].ok)
+			return -1;
+		const Int k = (tile >> 2) - map->getTextureClassGX(c).firstTile;
+		const Int wd = ci[c].width;
+		if ((k % wd) != ((x / 2) % wd) || (k / wd) != ((y / 2) % wd) || (tile & 1) != (x & 1) || ((tile >> 1) & 1) != (y & 1))
+			return -1;
+		return c;
+	};
+
+	m_borderTex = DX8Wrapper::_Create_DX8_Texture(w, 2 * h, WW3D_FORMAT_A8R8G8B8, MIP_LEVELS_1, D3DPOOL_MANAGED);
+	D3DSURFACE_DESC desc;
+	D3DLOCKED_RECT locked;
+	if (m_borderTex == nullptr || FAILED(m_borderTex->GetLevelDesc(0, &desc)) || desc.Format != D3DFMT_A8R8G8B8 ||
+		(Int)desc.Width < w || (Int)desc.Height < 2 * h || FAILED(m_borderTex->LockRect(0, &locked, nullptr, 0)) || locked.pBits == nullptr)
+	{
+		SAFE_RELEASE(m_borderTex);
+		return FALSE;
+	}
+	m_borderTexW = (Int)desc.Width;
+	m_borderTexH = (Int)desc.Height;
+	for (Int y = 0; y < m_borderTexH; ++y)
+		memset((UnsignedByte *)locked.pBits + y * locked.Pitch, 0, m_borderTexW * 4);
+
+	std::vector<UnsignedByte> freeCell((size_t)w * h, 0);	// cell may be warped (and warped into)
+	Int nValid = 0, nFree = 0, nBlend = 0, nIrregular = 0, nSpecial = 0;
+	for (Int y = 0; y < h - 1; ++y)
+	{
+		DWORD *rowBase = (DWORD *)((UnsignedByte *)locked.pBits + y * locked.Pitch);
+		DWORD *rowBlend = (DWORD *)((UnsignedByte *)locked.pBits + (y + h) * locked.Pitch);
+		for (Int x = 0; x < w - 1; ++x)
+		{
+			Int baseTile = -1, blendTile = -1;
+			UnsignedByte alpha[4];
+			Bool special = false;
+			if (!map->getCellLayersGX(x, y, &baseTile, &blendTile, alpha, &special))
+				continue;
+			if (special) { ++nSpecial; continue; }
+			const Int c0 = regularClass(baseTile, x, y);
+			const Int c1 = blendTile >= 0 ? regularClass(blendTile, x, y) : c0;
+			if (c0 < 0 || c1 < 0) { ++nIrregular; continue; }
+			++nValid;
+			if (blendTile >= 0)
+				++nBlend;
+			const DWORD bits = 16u | (alpha[0] ? 1u : 0u) | (alpha[1] ? 2u : 0u) | (alpha[2] ? 4u : 0u) | (alpha[3] ? 8u : 0u);
+			rowBase[x] = (bits << 24) | ((DWORD)ci[c0].col << 16) | ((DWORD)ci[c0].row << 8) | (DWORD)ci[c0].width;
+			rowBlend[x] = 0xFF000000u | ((DWORD)ci[c1].col << 16) | ((DWORD)ci[c1].row << 8) | (DWORD)ci[c1].width;
+			if (ci[c0].natural && ci[c1].natural)
+			{
+				freeCell[x + y * w] = 1;
+				++nFree;
+			}
+		}
+	}
+	m_borderTex->UnlockRect(0);
+
+	// Ground painted around a building of the map (lawns, yards, pads under civilian houses) follows the building on
+	// purpose: no warp within its bounding circle + 30 units.
+	Int nStructures = 0;
+	for (MapObject *o = MapObject::getFirstMapObject(); o != nullptr; o = o->getNext())
+	{
+		const ThingTemplate *tmpl = o->getThingTemplate();
+		if (tmpl == nullptr || !tmpl->isKindOf(KINDOF_STRUCTURE) || o->getFlag(FLAG_ROAD_FLAGS) || o->getFlag(FLAG_BRIDGE_FLAGS))
+			continue;
+		const Real rad = tmpl->getTemplateGeometryInfo().getBoundingCircleRadius() + 30.0f;
+		const Real cx = o->getLocation()->x / MAP_XY_FACTOR + map->getBorderSizeInline();
+		const Real cy = o->getLocation()->y / MAP_XY_FACTOR + map->getBorderSizeInline();
+		const Real rc = rad / MAP_XY_FACTOR;
+		++nStructures;
+		for (Int y = std::max(0, (Int)(cy - rc)); y <= std::min(h - 2, (Int)(cy + rc)); ++y)
+			for (Int x = std::max(0, (Int)(cx - rc)); x <= std::min(w - 2, (Int)(cx + rc)); ++x)
+			{
+				const Real dx = x + 0.5f - cx, dy = y + 0.5f - cy;
+				if (dx * dx + dy * dy <= rc * rc && freeCell[x + y * w])
+				{
+					freeCell[x + y * w] = 0;
+					--nFree;
+				}
+			}
+	}
+
+	// Warp permission per vertex: 0 on every corner of a cell that is not free, then + 1 / BORDER_REACH per cell of
+	// (chessboard) distance. The warp never exceeds BORDER_REACH cells x permission, so a warped lookup cannot reach a
+	// cell that is not free.
+	std::vector<UnsignedByte> dist((size_t)w * h, BORDER_REACH);
+	for (Int y = 0; y < h; ++y)
+		for (Int x = 0; x < w; ++x)
+		{
+			Bool allFree = x > 0 && y > 0 && x < w - 1 && y < h - 1;
+			if (allFree)
+				allFree = freeCell[x + y * w] && freeCell[x - 1 + y * w] && freeCell[x + (y - 1) * w] && freeCell[x - 1 + (y - 1) * w];
+			if (!allFree)
+				dist[x + y * w] = 0;
+		}
+	for (Int d = 1; d < BORDER_REACH; ++d)
+		for (Int y = 0; y < h; ++y)
+			for (Int x = 0; x < w; ++x)
+			{
+				if (dist[x + y * w] < d)
+					continue;
+				Bool atEdge = FALSE;
+				for (Int dy = -1; dy <= 1 && !atEdge; ++dy)
+					for (Int dx = -1; dx <= 1 && !atEdge; ++dx)
+					{
+						const Int xx = x + dx, yy = y + dy;
+						atEdge = xx < 0 || yy < 0 || xx >= w || yy >= h || dist[xx + yy * w] == d - 1;
+					}
+				if (atEdge)
+					dist[x + y * w] = (UnsignedByte)d;
+			}
+	m_borderPerm.resize((size_t)w * h);
+	for (size_t i = 0; i < m_borderPerm.size(); ++i)
+		m_borderPerm[i] = (UnsignedByte)(dist[i] * 255 / BORDER_REACH);
+	// the permission lives in the alpha of the normal map
+	if (m_heights == nullptr || !writeNormalRows(m_heights, 0, h - 1))
+	{
+		SAFE_RELEASE(m_borderTex);
+		m_borderPerm.clear();
+		return FALSE;
+	}
+	fprintf(stderr, "[ModernTerrainBorders] %s: cell map %dx%d, %d cells: %d regular (%d blended), %d free to warp, %d special, %d irregular, %d map structures kept clear\n",
+		TheGlobalData->m_mapName.str(), (int)m_borderTexW, (int)m_borderTexH, (int)((w - 1) * (h - 1)), (int)nValid, (int)nBlend, (int)nFree,
+		(int)nSpecial, (int)nIrregular, (int)nStructures);
+	return TRUE;
+}
+
+// GX_TERRAINBORDERS=amp1,amp2,amp3,wavelength,fray (defaults 9,3.5,1.6,85,2.4; octaves at 1, 3.4 and 13 x the frequency,
+// a fourth at 35 x with 0.35 x amp3; fray = gain of the coverage noise at the warped edge, TerrainTransitions.hlsli)
+const Real *TerrainShaderSM3::borderTuning()
+{
+	static Real tb[5] = { 9.0f, 3.5f, 1.6f, 85.0f, 2.4f };
+	static Bool parsed = FALSE;
+	if (!parsed)
+	{
+		parsed = TRUE;
+		if (const char *env = getenv("GX_TERRAINBORDERS"))
+			sscanf(env, "%f,%f,%f,%f,%f", &tb[0], &tb[1], &tb[2], &tb[3], &tb[4]);
+		for (Int i = 0; i < 3; ++i)
+			tb[i] = tb[i] < 0.0f ? 0.0f : tb[i];
+		const Real sum = tb[0] + tb[1] + 1.35f * tb[2], cap = 0.95f * BORDER_REACH * MAP_XY_FACTOR;
+		if (sum > cap)
+			for (Int i = 0; i < 3; ++i)
+				tb[i] *= cap / sum;
+		if (tb[3] < 8.0f)
+			tb[3] = 8.0f;
+	}
+	return tb;
+}
+
+// c46 x = 0 off, else the fray gain of the warped edge, yzw = warp amplitude of the three octaves (world units; their
+//     sum stays under BORDER_REACH cells)
+// c47 x = 1 / cell map width, y = 1 / cell map height, z = v offset of the blend half, w = 1 / largest warp wavelength
+// c48 atlas: xy = class grid pitch (uv), zw = one tile (uv).
+void TerrainShaderSM3::setBorderConstants(Bool on)
+{
+	Vector4 b[3];
+	for (Int i = 0; i < 3; ++i)
+		b[i].Set(0.0f, 0.0f, 0.0f, 0.0f);
+	if (on)
+	{
+		const Real *tb = borderTuning();
+		b[0].Set(tb[4] > 0.6f ? tb[4] : 0.6f, tb[0], tb[1], tb[2]);
+		b[1].Set(1.0f / (Real)m_borderTexW, 1.0f / (Real)m_borderTexH, (Real)m_height / (Real)m_borderTexH, 1.0f / tb[3]);
+		const Real pitch = (Real)(TILE_PIXEL_EXTENT + TILE_OFFSET);
+		b[2].Set(pitch / (Real)TEXTURE_WIDTH, pitch / (Real)m_borderAtlasH, (Real)TILE_PIXEL_EXTENT / (Real)TEXTURE_WIDTH,
+			(Real)TILE_PIXEL_EXTENT / (Real)m_borderAtlasH);
+		IDirect3DDevice8 *dev = DX8Wrapper::_Get_D3D_Device8();
+		dev->SetTexture(5, m_borderTex);
+		DX8Wrapper::Set_DX8_Texture_Stage_State(5, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP);
+		DX8Wrapper::Set_DX8_Texture_Stage_State(5, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
+		DX8Wrapper::Set_DX8_Texture_Stage_State(5, D3DTSS_MINFILTER, D3DTEXF_POINT);
+		DX8Wrapper::Set_DX8_Texture_Stage_State(5, D3DTSS_MAGFILTER, D3DTEXF_POINT);
+		DX8Wrapper::Set_DX8_Texture_Stage_State(5, D3DTSS_MIPFILTER, D3DTEXF_NONE);
+	}
+	DX8Wrapper::Set_PS_Constants(SM3_PS_FEATURE_BASE + 30, &b[0], 3);
 }
 
 void TerrainShaderSM3::releaseMaterialIdMap()
@@ -3444,6 +3733,8 @@ void TerrainShaderSM3::setPixelPass()
 		const Bool matOn = TheGlobalData->isModernTerrainMaterials() && GXBridge::Is_Available() && loadMaterials() &&
 			updateMaterialIdMap(m_map);
 		setMaterialConstants(matOn, view);
+		// GeneralsX @feature dhaap 28/12/2026 ModernTerrainBorders: c46-c48, s5 (TerrainBorders.hlsli), always written
+		setBorderConstants(TheGlobalData->isModernTerrainBorders() && updateBorderMap(m_map));
 	}
 
 	// GeneralsX @feature dhaap 30/11/2026 ModernTerrainSlopes: rock/strata variants (falls back to the plain programs
@@ -3675,7 +3966,7 @@ void TerrainShaderSM3::reset()
 	DX8Wrapper::Clear_Program();
 
 	IDirect3DDevice8 *dev = DX8Wrapper::_Get_D3D_Device8();
-	for (Int stage = 0; stage <= 4; stage++)
+	for (Int stage = 0; stage <= 5; stage++)	// GeneralsX @feature dhaap 28/12/2026 s5 = ModernTerrainBorders cell map
 		dev->SetTexture(stage, nullptr);	//release references to any texture
 	SunShadowMapClass::Unbind();	// GeneralsX @feature dhaap 27/11/2026 s7 (cached, no-op when unbound)
 	if (m_matBound)	// GeneralsX @feature dhaap 08/12/2026 ModernTerrainMaterials: s9-s15

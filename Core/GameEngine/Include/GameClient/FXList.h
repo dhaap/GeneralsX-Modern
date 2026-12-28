@@ -87,6 +87,9 @@ public:
 	*/
 	virtual void doFXObj(const Object* primary, const Object* secondary = nullptr) const;
 
+	/// GeneralsX @bugfix dhaap 28/12/2026 classic view: TRUE for a nugget that an overridden list runs in both views (see FXList::beginOverride)
+	virtual Bool runsInBothViews() const { return FALSE; }
+
 private:
 
 };
@@ -183,11 +186,20 @@ private:
 	// GeneralsX @feature dhaap 24/12/2026 ModernFireballs: the list's name (set when parsed) and whether it is an explosion the fireball path draws
 public:
 	void setGXName(const char *name) { m_gxName = name; m_gxScale = -1.0f; }
+	/// GeneralsX @bugfix dhaap 28/12/2026 FXListGeneralsX.ini re-declares this list: the original nuggets are kept and run while the classic
+	/// view is on (lights, camera shake, particles). Sounds and scorches always come from the override: the sound changes are audio fixes, and a
+	/// scorch outlives a view switch, so it is recorded once with both radii.
+	void beginOverride();
+	void endOverride();
 private:
 	Real explosionScale() const;
 	Bool fireball(const Coord3D *pos) const;	///< TRUE: W3DProjectileFX drew it	///< 0: not an explosion; else its size (1 = a tank dying). Worked out once.
 	Bool fuelAir(const Coord3D *pos) const;	///< GeneralsX @feature dhaap 27/12/2026 ModernFireballs: TRUE: W3DNukeFX drew it as a fuel-air blast
 	Bool nuke(const Coord3D *pos) const;	///< GeneralsX @feature dhaap 25/12/2026 ModernNuke: TRUE: W3DNukeFX drew it
+	Bool runsStock() const;
+	FXNuggetList m_stock;	///< the original nuggets of an overridden list, without those that run in both views
+	Bool m_overridden = FALSE;
+	Real m_stockScorch = 0.0f;	///< scorch radius of the original list, 0 = none
 	AsciiString m_gxName;
 	mutable Real m_gxScale = -1.0f;
 

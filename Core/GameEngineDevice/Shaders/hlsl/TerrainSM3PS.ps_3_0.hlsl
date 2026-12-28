@@ -63,6 +63,7 @@ float4 AtlasParams  : register(c32);
 // GeneralsX @feature dhaap 08/12/2026 ModernTerrainMaterials: PBR material sets (c33-c39, s9-s15)
 #include "TerrainMaterials.hlsli"
 #include "TerrainTransitions.hlsli"	// GeneralsX @feature dhaap 10/12/2026 ModernTerrainTransitions
+#include "TerrainBorders.hlsli"	// GeneralsX @feature dhaap 28/12/2026 ModernTerrainBorders (c46-c48, s5)
 
 struct PSIn
 {
@@ -102,6 +103,13 @@ float3 vertexLight(float3 n)
 float3 decodeNormal(float2 uv)
 {
 	return tex2Dlod(NormalMap, float4(uv, 0.0, 0.0)).rgb * 2.0 - 1.0;
+}
+
+// GeneralsX @feature dhaap 28/12/2026 ModernTerrainBorders: xyz = normal, w = border warp permission of the vertex
+float4 decodeNormalPerm(float2 uv)
+{
+	float4 t = tex2Dlod(NormalMap, float4(uv, 0.0, 0.0));
+	return float4(t.rgb * 2.0 - 1.0, t.a);
 }
 
 // GeneralsX @bugfix dhaap 30/11/2026 Terrain tile grid. Neighbouring height map cells sample unrelated atlas tiles,
@@ -144,19 +152,68 @@ AtlasGrads AtlasGradients(PSIn i)
 GX_PS_MAIN	// GeneralsX @feature dhaap 07/12/2026 ModernGBuffer (GBufCommon.hlsli)
 {
 	const float3 lumaW = float3(0.299, 0.587, 0.114);
-	float blend = TerrainTransition(i.diffuse.a, i.world.xy);	// GeneralsX @feature dhaap 10/12/2026 ModernTerrainTransitions (c45 x = 0: unchanged)
 	bool seamSafe = AtlasParams.w > 0.5;
 	AtlasGrads ag = AtlasGradients(i);
+	float3 dwxB = ddx(i.world.xyz);
+	float3 dwyB = ddy(i.world.xyz);
 
 	// GeneralsX @feature dhaap 08/12/2026 ModernTerrainMaterials: the smooth normal is needed before the albedo now
 	// Per-vertex normals around this pixel (texel centre = height map vertex).
 	float2 f = i.world.xy * NormalParams.x + NormalParams.y;
 	float2 fr = frac(f);
 	float2 uvA = (f - fr + 0.5) * NormalParams.zw;
-	float3 n00 = decodeNormal(uvA);
-	float3 n10 = decodeNormal(uvA + float2(NormalParams.z, 0.0));
-	float3 n01 = decodeNormal(uvA + float2(0.0, NormalParams.w));
-	float3 n11 = decodeNormal(uvA + NormalParams.zw);
+	float4 np00 = decodeNormalPerm(uvA);
+	float4 np10 = decodeNormalPerm(uvA + float2(NormalParams.z, 0.0));
+	float4 np01 = decodeNormalPerm(uvA + float2(0.0, NormalParams.w));
+	float4 np11 = decodeNormalPerm(uvA + NormalParams.zw);
+	float3 n00 = np00.xyz;
+	float3 n10 = np10.xyz;
+	float3 n01 = np01.xyz;
+	float3 n11 = np11.xyz;
+
+	// GeneralsX @feature dhaap 28/12/2026 ModernTerrainBorders: the two tile layers and the blend mask of a world-space
+	// warped cell (c46 x = 0 or permission 0: the interpolated uvs and the vertex alpha, unchanged)
+	float4 uv = i.uv;
+	float blendV = i.diffuse.a;
+	bool borderOn = false;
+	{
+		float perm = lerp(lerp(np00.w, np10.w, fr.x), lerp(np01.w, np11.w, fr.x), fr.y);
+		TBorderResult tb = TerrainBorder(f, i.world.xy, perm, max(length(dwxB.xy), length(dwyB.xy)));
+		if (tb.on > 0.5)
+		{
+			borderOn = true;
+			uv = tb.uv;
+			blendV = lerp(blendV, tb.alpha, saturate(perm * 8.0));
+			// gradients from the world position (the computed uvs jump at cell and class-block edges): half a tile per cell
+			float2 uvw = TBorderA.zw * (0.5 * NormalParams.x);
+			float2 gx = float2(dwxB.x, -dwxB.y) * uvw;
+			float2 gy = float2(dwyB.x, -dwyB.y) * uvw;
+			float m = max(length(gx), length(gy));
+			float sc = m > AtlasParams.z ? AtlasParams.z / m : 1.0;
+			ag.gx = float4(gx, gx) * sc;
+			ag.gy = float4(gy, gy) * sc;
+		}
+	}
+	// The warp stretches the one-cell alpha ramp where its gradient runs against the ramp (up to several cells wide:
+	// a smeared border). Rescale around 0.5 by the ramp's slope on screen so the band is never wider than one cell; where the warp squeezed the ramp it is left alone.
+	{
+		float pxW = max(length(dwxB.xy), length(dwyB.xy));
+		float slope = length(float2(ddx(blendV), ddy(blendV))) / max(pxW, 1e-4);	// alpha per world unit
+		if (borderOn)
+			blendV = saturate(0.5 + (blendV - 0.5) / clamp(slope / NormalParams.x, 0.04, 1.0));
+	}
+	// The edge frays (coverage noise, TerrainTransitions.hlsli) only between two different materials (grass into sand,
+	// sand into rock). A blend inside one material (two grass tiles, two sands) is a soft tonal patch: fraying it into
+	// hard-edged pieces showed the cell shape (blind critics, 0 of 3), so it keeps the stock noise.
+	float fray = 0.0;
+	[branch] if (borderOn && TMatParams.x > 0.5)
+	{
+		TMatLayer fl0 = TMatReadId(uv.xy);
+		TMatLayer fl1 = TMatReadId(uv.zw);
+		if (abs(fl0.slot - fl1.slot) > 0.5)
+			fray = TBorderP.x;
+	}
+	float blend = TerrainTransition(blendV, i.world.xy, fray);	// GeneralsX @feature dhaap 10/12/2026 ModernTerrainTransitions (c45 x = 0: unchanged)
 
 	// What the CPU baked (interpolated across the cell) ...
 	float3 lv = lerp(lerp(vertexLight(n00), vertexLight(n10), fr.x),
@@ -170,18 +227,18 @@ GX_PS_MAIN	// GeneralsX @feature dhaap 07/12/2026 ModernGBuffer (GBufCommon.hlsl
 	float3 baseC, blendC;
 	if (seamSafe)
 	{
-		baseC = tex2Dgrad(AtlasBase, i.uv.xy, ag.gx.xy, ag.gy.xy).rgb;
-		blendC = tex2Dgrad(AtlasBlend, i.uv.zw, ag.gx.zw, ag.gy.zw).rgb;
+		baseC = tex2Dgrad(AtlasBase, uv.xy, ag.gx.xy, ag.gy.xy).rgb;
+		blendC = tex2Dgrad(AtlasBlend, uv.zw, ag.gx.zw, ag.gy.zw).rgb;
 	}
 	else
 	{
-		baseC = tex2D(AtlasBase, i.uv.xy).rgb;
-		blendC = tex2D(AtlasBlend, i.uv.zw).rgb;
+		baseC = tex2D(AtlasBase, uv.xy).rgb;
+		blendC = tex2D(AtlasBlend, uv.zw).rgb;
 	}
 	// GeneralsX @feature dhaap 08/12/2026 ModernTerrainMaterials: material detail on each layer + height-based layer blend
 	TMatResult tmat = TMatNone(blend);
 	if (TMatParams.x > 0.5)
-		tmat = TerrainMaterials(i.uv.xy, i.uv.zw, blend, i.world.xyz, n, baseC, blendC, LightRay0.xyz);
+		tmat = TerrainMaterials(uv.xy, uv.zw, blend, i.world.xyz, n, baseC, blendC, LightRay0.xyz);
 	float3 albedo = lerp(baseC, blendC, tmat.weight);
 	// GeneralsX @feature dhaap 07/12/2026 ModernHDR: the atlas is read with sRGB decode (filtered in linear); the albedo
 	// logic below (relief, slopes, macro variation) keeps working on gamma values, decoded again before the lighting
@@ -197,20 +254,20 @@ GX_PS_MAIN	// GeneralsX @feature dhaap 07/12/2026 ModernGBuffer (GBufCommon.hlsl
 
 	// GeneralsX @feature dhaap 27/11/2026 Detail relief: treat albedo luminance as a height field and
 	// derive a per-pixel bump from one-screen-pixel finite differences (clamped to stay inside tile borders).
-	float2 fwRaw = seamSafe ? abs(ag.gx.xy) + abs(ag.gy.xy) : fwidth(i.uv.xy);
+	float2 fwRaw = seamSafe ? abs(ag.gx.xy) + abs(ag.gy.xy) : fwidth(uv.xy);
 	float2 fw = min(fwRaw, float2(0.0005, 0.0005));
 	float2 du = float2(fw.x, 0.0);
 	float2 dv = float2(0.0, fw.y);
 	float hU, hV;
 	if (seamSafe)
 	{
-		hU = dot(GXGAM(lerp(tex2Dgrad(AtlasBase, i.uv.xy + du, ag.gx.xy, ag.gy.xy).rgb, tex2Dgrad(AtlasBlend, i.uv.zw + du, ag.gx.zw, ag.gy.zw).rgb, blend)), lumaW);
-		hV = dot(GXGAM(lerp(tex2Dgrad(AtlasBase, i.uv.xy + dv, ag.gx.xy, ag.gy.xy).rgb, tex2Dgrad(AtlasBlend, i.uv.zw + dv, ag.gx.zw, ag.gy.zw).rgb, blend)), lumaW);
+		hU = dot(GXGAM(lerp(tex2Dgrad(AtlasBase, uv.xy + du, ag.gx.xy, ag.gy.xy).rgb, tex2Dgrad(AtlasBlend, uv.zw + du, ag.gx.zw, ag.gy.zw).rgb, blend)), lumaW);
+		hV = dot(GXGAM(lerp(tex2Dgrad(AtlasBase, uv.xy + dv, ag.gx.xy, ag.gy.xy).rgb, tex2Dgrad(AtlasBlend, uv.zw + dv, ag.gx.zw, ag.gy.zw).rgb, blend)), lumaW);
 	}
 	else
 	{
-		hU = dot(GXGAM(lerp(tex2D(AtlasBase, i.uv.xy + du).rgb, tex2D(AtlasBlend, i.uv.zw + du).rgb, blend)), lumaW);
-		hV = dot(GXGAM(lerp(tex2D(AtlasBase, i.uv.xy + dv).rgb, tex2D(AtlasBlend, i.uv.zw + dv).rgb, blend)), lumaW);
+		hU = dot(GXGAM(lerp(tex2D(AtlasBase, uv.xy + du).rgb, tex2D(AtlasBlend, uv.zw + du).rgb, blend)), lumaW);
+		hV = dot(GXGAM(lerp(tex2D(AtlasBase, uv.xy + dv).rgb, tex2D(AtlasBlend, uv.zw + dv).rgb, blend)), lumaW);
 	}
 	float2 bump = float2(l - hU, l - hV) * (4.0 * Flags.z);
 	bump *= 1.0 - tmat.cover;	// GeneralsX @feature dhaap 08/12/2026 ModernTerrainMaterials: the set's normals replace it

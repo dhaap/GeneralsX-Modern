@@ -334,6 +334,7 @@ namespace
 		for (Int i = 0; i < 4; ++i)
 			if (s_rubbleTemplates[i] == nullptr)
 				s_rubbleTemplates[i] = TheThingFactory->findTemplate(names[i]);
+		GraphicsMaster::StockScorchRadius modernOnly(0.0f);	// GeneralsX @bugfix dhaap 28/12/2026 the original game leaves no mark here
 		TheGameClient->addScorch(&s.pos, s.radius * 1.4f, (Scorches)(SCORCH_1 + (Int)(s.seed * 3.99f)));
 		const Int count = std::min(10, std::max(4, (Int)(s.radius / 9.0f)));	// many smaller heaps read as broken material, few big ones as props
 		const UnsignedInt base = (UnsignedInt)(s.seed * 1.0e6f);

@@ -27,10 +27,17 @@
 //   c26     x = HDR linear (0/1), y = sun shadow map (0/1), z = point light gain, w = emissive protection (0/1)
 //   c27     x = point light count, y = normal bulge (offset scale), z = hemisphere weight, w = result cap
 //   c28+2i  point light i: xyz = world position, w = outer radius;  c29+2i: rgb = colour, w = 1 / outer radius
-// Samplers: s0 particle texture, s6 scene depth (R32F, point, clamp), s7 sun shadow map.
+//   c39     GeneralsX @feature dhaap 28/12/2026 light vector sprites (GXSmokeFB + GXSmokeLM, make_flipbooks.py), only in the
+//           variant SoftParticleLitVecPS (this file with LIGHT_VECTORS defined; a branch here cost every lit particle): x = on,
+//           y = sun gain, z = sky gain, w = point light gain. The sprite stores how much light a puff sends to the viewer when
+//           lit from a direction w (in its own frame: right, up, toward the viewer) as DC + b . w, baked from the gas itself
+//           (self shadow, thin edges that let light through). So the sun side is bright, the far side dark, a fire below lights
+//           the underside, and the picture turns with the particle: the direction is brought into the sprite's frame.
+// Samplers: s0 particle texture, s4 light vectors (GXSmokeLM), s6 scene depth (R32F, point, clamp), s7 sun shadow map.
 #include "ShadowCommon.hlsli"
 
 sampler2D BaseTex    : register(s0);
+sampler2D LightVec   : register(s4);
 sampler2D SceneDepth : register(s6);
 float4 FogColor  : register(c1);
 float4 Combine   : register(c16);
@@ -46,6 +53,7 @@ float4 ViewRot2  : register(c25);
 float4 LitFlags  : register(c26);
 float4 LitMisc   : register(c27);
 float4 PointLights[8] : register(c28);
+float4 LightVecParams : register(c39);
 float4 AirBlend  : register(c38);	// GeneralsX @bugfix dhaap 26/12/2026 (x + y * alpha) = share of the air's light added, z = on
 #include "UnitReveal.hlsli"	// GeneralsX @feature dhaap 08/12/2026 ModernUnitReveal (c36-c37, s5)
 
@@ -58,8 +66,18 @@ struct PSIn
 	float3 local    : TEXCOORD4;
 	float3 next     : TEXCOORD5;
 	float4 air      : TEXCOORD6;	// GeneralsX @bugfix dhaap 26/12/2026 (ParticleAir.hlsli)
+	float2 right    : TEXCOORD7;	// GeneralsX @feature dhaap 28/12/2026 the sprite's +u axis in camera space
 	float4 color    : COLOR0;
 };
+
+// GeneralsX @feature dhaap 28/12/2026 a world direction in the sprite's frame (right, up, toward the viewer)
+float3 ToSprite(float3 w, float2 right)
+{
+	float3 c = float3(dot(float3(ViewRot0.x, ViewRot1.x, ViewRot2.x), w), dot(float3(ViewRot0.y, ViewRot1.y, ViewRot2.y), w),
+		dot(float3(ViewRot0.z, ViewRot1.z, ViewRot2.z), w));
+	return float3(dot(c.xy, right), dot(c.xy, float2(-right.y, right.x)), c.z);
+}
+static const float3 PlainLight = float3(0.0, 0.8924, 0.4512);	// OMEGA0 of make_flipbooks.py
 
 float3 PLin(float3 c)
 {
@@ -115,6 +133,34 @@ float4 main(PSIn i) : COLOR
 	float3 base = (LitAmbient.rgb * hemi + LitSun.rgb * (sunNdl * vis)) * LitSunDir.w;
 	float3 light = lerp(float3(1.0, 1.0, 1.0), base, LitAmbient.w);
 
+#ifdef LIGHT_VECTORS
+	// GeneralsX @feature dhaap 28/12/2026 light vector sprite: lit from the real sun, the sky above and the ground below
+	bool vec = i.local.z > 0.5;	// (the program is only bound for the smoke flipbook)
+	float2 right = normalize(i.right + float2(1e-5, 0.0));
+	float3 b = 0.0;
+	float dc = 1.0;
+	if (vec) {
+		float4 lm = lerp(tex2D(LightVec, i.uv), tex2D(LightVec, i.next.xy), i.next.z);
+		b = float3(lm.g, lm.a, lm.r) - 0.5;
+		dc = tex.r - dot(b, PlainLight);
+		float es = max(dc + dot(b, ToSprite(LitSunDir.xyz, right)), 0.03);
+		// ModernHDR: the light is linear there and the sprite's values are picture values (the plain picture has a mean of 0.74,
+		// which the unlit path decodes to 0.5): decode the sun's share the same way, or the smoke comes out half as bright again
+		// (blind pairs: "cream cotton balls brighter than the sunlit sand")
+		// Thin edges are lit from every side and came out as bright rim lines around each puff (blind pairs: "hollow bubbles"):
+		// where there is little gas the directional part is taken back and the light capped.
+		float body = saturate(tex.a * 2.5);
+		es = min(lerp(min(es, 0.62), es, body), 0.95);
+		if (LitFlags.x > 0.5)
+			es = pow(es, 1.6) * 0.86;	// 0.74 -> 0.53 (the decoded mean); 2.2 crushed the shadow side of dark smoke to black
+		float3 up = ToSprite(float3(0.0, 0.0, 1.0), right);
+		float sky = max(dc + 0.6 * dot(b, up), 0.03);
+		float ground = max(dc - 0.6 * dot(b, up), 0.03);
+		light = (LitAmbient.rgb * (sky * LightVecParams.z + ground * 0.35 * LightVecParams.z) + LitSun.rgb * (es * vis * LightVecParams.y)) * LitSunDir.w;
+		c.rgb = lerp(float3(1.0, 1.0, 1.0), i.color.rgb, Combine.y);	// the texture's brightness is in the light now
+	}
+#endif
+
 	// Explosion / fire point lights.
 	float3 pts = 0.0;
 	for (int k = 0; k < 4; ++k) {
@@ -126,7 +172,12 @@ float4 main(PSIn i) : COLOR
 			att *= att;
 			float ndl = 0.35 + 0.65 * saturate(dot(N, L) * 0.5 + 0.5);
 			float under = 1.0 + 0.75 * saturate(-L.z);
-			pts += PointLights[2 * k + 1].rgb * (att * ndl * under);
+			float amount = ndl * under;
+#ifdef LIGHT_VECTORS
+			if (vec)
+				amount = pow(max(dc + dot(b, ToSprite(L, right)), 0.0), lerp(1.0, 1.6, LitFlags.x)) * LightVecParams.w;
+#endif
+			pts += PointLights[2 * k + 1].rgb * (att * amount);
 		}
 	}
 	light += pts * LitFlags.z;

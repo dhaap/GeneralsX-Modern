@@ -1,6 +1,8 @@
 ; GeneralsX Modern for Windows. Finds the player's Zero Hour, copies its data to a folder of its own and puts the mod there.
 ; The original folder is only read. No administrator rights. Defines: VERSION, PKG (package folder), OUT, optional TERRAINMATS
-; Silent: /S [/GAME=<Zero Hour folder>] [/BASE=<Generals folder>]
+; The player chooses the install folder (default: $LOCALAPPDATA\Programs, or the folder of the previous installation).
+; Silent: /S [/GAME=<Zero Hour folder>] [/BASE=<Generals folder>] [/D=<install folder>]
+;         /D= must be the last parameter and takes no quotes, also when the path has spaces (an NSIS rule).
 Unicode true
 !include MUI2.nsh
 !include nsDialogs.nsh
@@ -14,6 +16,8 @@ Unicode true
 Name "${NAME}"
 OutFile "${OUT}"
 InstallDir "$LOCALAPPDATA\Programs\GeneralsX Modern"
+; a later setup proposes the folder of the installation that is already there (/D= still wins)
+InstallDirRegKey HKCU "${UKEY}" "InstallLocation"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 ManifestDPIAware true
@@ -29,6 +33,8 @@ Var Base		; original Generals, empty when it is inside the Zero Hour folder
 Var GameBox
 Var BaseBox
 Var Hint
+Var Need		; MB the copy of the game needs
+Var Old			; folder of a previous installation elsewhere that the player wants removed
 
 !define MUI_ICON "icon.ico"
 !define MUI_UNICON "icon.ico"
@@ -37,6 +43,13 @@ Var Hint
 !define MUI_WELCOMEFINISHPAGE_BITMAP "side.bmp"
 !define MUI_ABORTWARNING
 Page custom PageGame PageGameLeave
+!define MUI_PAGE_HEADER_TEXT "Choose where to install"
+!define MUI_PAGE_HEADER_SUBTEXT "The copy of your game and the mod go into this folder."
+!define MUI_DIRECTORYPAGE_TEXT_TOP "Setup copies your game into the folder below and adds ${NAME} to the copy. It can be on any drive: click Browse to choose another folder.$\r$\n$\r$\nSettings, saved games and replays stay in your Documents folder."
+!define MUI_DIRECTORYPAGE_TEXT_DESTINATION "Install folder"
+!define MUI_PAGE_CUSTOMFUNCTION_PRE PageDirPre
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE PageDirLeave
+!insertmacro MUI_PAGE_DIRECTORY
 !define MUI_INSTFILESPAGE_FINISHHEADER_TEXT "Installed"
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_TITLE "Ready to play"
@@ -152,6 +165,9 @@ Function .onInit
 	${EndIf}
 	${If} ${Silent}
 		Call Check
+		${If} $Hint == ""
+			Call CheckDir
+		${EndIf}
 		${If} $Hint != ""
 			SetErrorLevel 2
 			Quit
@@ -168,9 +184,53 @@ Function Check
 	${AndIfNot} ${FileExists} "$Base\INI.big"
 		StrCpy $Hint "Zero Hour also needs the files of the original Generals. Choose the folder that has INI.big in it."
 	${EndIf}
-	GetFullPathName $R0 "$Game"
-	${If} $R0 == $INSTDIR
-		StrCpy $Hint "This is the folder that setup installs to. Choose your original game."
+FunctionEnd
+
+; $Hint: empty when setup may install to $INSTDIR. The uninstaller deletes every .big and the Data folder of its folder,
+; so the folder must be setup's own: new, empty, or an earlier installation of this mod.
+Function CheckDir
+	StrCpy $Hint ""
+	${If} $INSTDIR == ""
+		StrCpy $Hint "Choose a folder for the installation, for example D:\Games\${NAME}."
+		Return
+	${EndIf}
+	GetFullPathName $R0 "$INSTDIR"		; empty when the folder does not exist yet
+	${If} $R0 == ""
+		StrCpy $R0 $INSTDIR
+	${EndIf}
+	GetFullPathName $R1 "$Game"
+	GetFullPathName $R2 "$Base"
+	${If} $R0 == $R1
+	${OrIf} $R0 == $R2
+		StrCpy $Hint "This is the folder of your original game. Setup leaves it as it is and needs a different folder for the copy, for example $R0 Modern."
+		Return
+	${EndIf}
+	${IfNot} ${FileExists} "$INSTDIR\Uninstall.exe"
+	${OrIfNot} ${FileExists} "$INSTDIR\GeneralsXZH.exe"
+		${If} ${FileExists} "$INSTDIR\*.*"
+			${DirState} "$INSTDIR" $R3
+			${If} $R3 == 1
+				StrCpy $Hint "This folder already has files in it. Setup needs a folder of its own: choose an empty folder, or add a new name to the path, for example $INSTDIR\${NAME}."
+				Return
+			${EndIf}
+		${EndIf}
+	${EndIf}
+	; no administrator rights: say so here and not after minutes of copying
+	StrCpy $R3 0
+	${IfNot} ${FileExists} "$INSTDIR\*.*"
+		StrCpy $R3 1
+		CreateDirectory "$INSTDIR"
+	${EndIf}
+	ClearErrors
+	FileOpen $R4 "$INSTDIR\setup-write-test.tmp" w
+	${If} ${Errors}
+		StrCpy $Hint "Setup cannot write to this folder. It runs without administrator rights, so folders such as Program Files are closed to it. Choose a folder you can write to, for example on another drive."
+	${Else}
+		FileClose $R4
+		Delete "$INSTDIR\setup-write-test.tmp"
+	${EndIf}
+	${If} $R3 == 1
+		RMDir "$INSTDIR"
 	${EndIf}
 FunctionEnd
 
@@ -181,7 +241,7 @@ Function PageGame
 	${If} $Game == ""
 		${NSD_CreateLabel} 0 0 100% 24u "Zero Hour was not found automatically. Choose your game folder:"
 	${Else}
-		${NSD_CreateLabel} 0 0 100% 24u "Zero Hour was found. Click Install to continue, or choose another folder:"
+		${NSD_CreateLabel} 0 0 100% 24u "Zero Hour was found. Click Next to continue, or choose another folder:"
 	${EndIf}
 	Pop $0
 	${NSD_CreateDirRequest} 0 26u 78% 13u "$Game"
@@ -198,8 +258,6 @@ Function PageGame
 	${NSD_OnClick} $0 BrowseBase
 	${NSD_CreateLabel} 0 92u 100% 44u "Needs about 3 GB of disk space, 64-bit Windows 10 or 11 and an up-to-date graphics driver with Vulkan 1.3. Your original game, saves and settings stay as they are."
 	Pop $0
-	GetDlgItem $0 $HWNDPARENT 1
-	SendMessage $0 ${WM_SETTEXT} 0 "STR:Install"
 	nsDialogs::Show
 FunctionEnd
 Function BrowseGame
@@ -244,13 +302,7 @@ Function PageGameLeave
 		${GetSize} "$Base" "/S=0M" $R4 $R2 $R3
 	${EndIf}
 	IntOp $R1 $R1 + $R4
-	IntOp $R1 $R1 + 300
-	${GetRoot} "$INSTDIR" $R2
-	${DriveSpace} "$R2\" "/D=F /S=M" $R3
-	${If} $R3 < $R1
-		MessageBox MB_ICONINFORMATION "Not enough free space on $R2 Setup needs $R1 MB and $R3 MB is free."
-		Abort
-	${EndIf}
+	IntOp $Need $R1 + 300
 FunctionEnd
 
 !macro CopyBigs from to
@@ -274,8 +326,18 @@ FunctionEnd
 	${EndIf}
 !macroend
 
-Section
+Section "-Game" SecGame
 	SetDetailsPrint both
+	; A previous installation in another folder (the player moved it, e.g. to another drive): offer to remove that copy.
+	StrCpy $Old ""
+	ReadRegStr $R0 HKCU "${UKEY}" "InstallLocation"
+	${If} $R0 != ""
+	${AndIf} $R0 != $INSTDIR
+	${AndIf} ${FileExists} "$R0\Uninstall.exe"
+	${AndIf} ${FileExists} "$R0\GeneralsXZH.exe"
+		MessageBox MB_YESNO|MB_ICONQUESTION "${NAME} is already installed in$\r$\n$R0$\r$\n$\r$\nRemove that copy when the new one is ready? Your settings, saved games and your original game are kept." /SD IDNO IDNO +2
+		StrCpy $Old $R0
+	${EndIf}
 	SetOutPath "$INSTDIR"
 	CreateDirectory "$INSTDIR\ZH_Generals"
 	!insertmacro CopyBigs "$Game" "$INSTDIR"
@@ -313,6 +375,13 @@ mod:
 	SetOutPath "$INSTDIR"
 	Call Options
 	Call Language
+	${If} $Old != ""
+		; before the shortcuts and the registry entries are written: the old uninstaller removes those too
+		DetailPrint "Removing the previous installation in $Old"
+		ExecWait '"$Old\Uninstall.exe" /S _?=$Old'
+		Delete "$Old\Uninstall.exe"
+		RMDir "$Old"
+	${EndIf}
 	WriteUninstaller "$INSTDIR\Uninstall.exe"
 	CreateShortcut "$DESKTOP\${NAME}.lnk" "$INSTDIR\GeneralsXZH.exe" "" "$INSTDIR\icon.ico"
 	CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\GeneralsXZH.exe" "" "$INSTDIR\icon.ico"
@@ -326,6 +395,25 @@ mod:
 	${GetSize} "$INSTDIR" "/S=0K" $R1 $R2 $R3
 	WriteRegDWORD HKCU "${UKEY}" "EstimatedSize" $R1
 SectionEnd
+
+; The directory page shows the space the copy of the game needs (NSIS then also greys out Install on a full drive).
+Function PageDirPre
+	IntOp $R0 $Need * 1024
+	SectionSetSize ${SecGame} $R0
+FunctionEnd
+Function PageDirLeave
+	Call CheckDir
+	${If} $Hint != ""
+		MessageBox MB_ICONINFORMATION "$Hint"
+		Abort
+	${EndIf}
+	${GetRoot} "$INSTDIR" $R2
+	${DriveSpace} "$R2\" "/D=F /S=M" $R3
+	${If} $R3 < $Need
+		MessageBox MB_ICONINFORMATION "Not enough free space on $R2 Setup needs $Need MB and $R3 MB is free. Choose a folder on another drive."
+		Abort
+	${EndIf}
+FunctionEnd
 
 ; adds the lines of file $R5 whose name is not yet in the ini text file $R6 ($R7 = open output)
 !macro AddMissing src

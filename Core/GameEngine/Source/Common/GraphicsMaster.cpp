@@ -32,6 +32,7 @@
 
 Bool GraphicsMaster::s_classic = FALSE;
 Bool GraphicsMaster::s_warmPass = FALSE;
+Real GraphicsMaster::s_stockScorchRadius = -1.0f;
 UnsignedInt GraphicsMaster::s_serial = 0;
 
 namespace

@@ -253,7 +253,7 @@ void W3DScorch::addScorch(Vector3 location, Real radius, Scorches type)
 	// GeneralsX @feature dhaap 11/12/2026 ModernCraters: big gameplay blasts also leave a crater (small arms / small
 	// rockets only scorch). Radius before the ModernBattleDamage widening below.
 	Bool cratered = false;
-	const Real stockRadius = burnOnly ? s_burnOnlyStock : radius;	// GeneralsX @feature dhaap 24/12/2026 GraphicsMaster: the classic view draws this one
+	const Real stockRadius = burnOnly ? s_burnOnlyStock : (GraphicsMaster::stockScorchRadius() >= 0.0f ? GraphicsMaster::stockScorchRadius() : radius);	// GeneralsX @feature dhaap 24/12/2026 GraphicsMaster: the classic view draws this one
 	// GeneralsX @feature dhaap 24/12/2026 GraphicsMaster: recorded under the classic view too (drawn when modern is back)
 	if (!burnOnly && m_deduplicateScorches && TheGlobalData != nullptr && GraphicsMaster::userModern(TheGlobalData->m_modernCraters))
 	{
@@ -280,9 +280,18 @@ void W3DScorch::addScorch(Vector3 location, Real radius, Scorches type)
 	else
 		scorch.scorchType = SCORCH_1;
 
-	if (m_deduplicateScorches && isDuplicate(scorch))
+	if (m_deduplicateScorches)
 	{
-		return;
+		if (TScorch *same = findDuplicate(scorch))
+		{
+			// GeneralsX @bugfix dhaap 28/12/2026 the mark already there may be a modern-only one: the classic view shows the larger original
+			if (same->stockRadius < scorch.stockRadius)
+			{
+				same->stockRadius = scorch.stockRadius;
+				invalidateBuffers();
+			}
+			return;
+		}
 	}
 
 	if ((Int)m_scorches.size() >= MAX_SCORCH_MARKS)
@@ -294,20 +303,20 @@ void W3DScorch::addScorch(Vector3 location, Real radius, Scorches type)
 	invalidateBuffers();
 }
 
-Bool W3DScorch::isDuplicate(const TScorch& scorch) const
+W3DScorch::TScorch *W3DScorch::findDuplicate(const TScorch& scorch)
 {
 	const Real limit = scorch.radius / 4;
-	for (std::deque<TScorch>::const_iterator it = m_scorches.begin(); it != m_scorches.end(); ++it)
+	for (std::deque<TScorch>::iterator it = m_scorches.begin(); it != m_scorches.end(); ++it)
 	{
 		if (it->scorchType == scorch.scorchType &&
 		    fabsf(scorch.location.X - it->location.X) < limit &&
 		    fabsf(scorch.location.Y - it->location.Y) < limit &&
 		    fabsf(scorch.radius - it->radius) < limit)
 		{
-			return true;
+			return &*it;
 		}
 	}
-	return false;
+	return nullptr;
 }
 
 void W3DScorch::drawScorches(WorldHeightMap& map)

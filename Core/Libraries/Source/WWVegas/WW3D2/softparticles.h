@@ -40,6 +40,7 @@
 #include "WWMath/vector4.h"
 
 class ShaderClass;
+class TextureBaseClass;	// GeneralsX @feature dhaap 28/12/2026 light vector sprites
 struct IDirect3DTexture8;	// GeneralsX @feature dhaap 08/12/2026 ModernUnitReveal
 class ShaderProgramClass;
 
@@ -82,7 +83,8 @@ public:
 
 	// After the draw's render state (shader, texture, vertex buffer) is set: binds the soft program.
 	// world_view: Westwood convention (column vectors). False = draw with fixed function.
-	static bool Begin(const ShaderClass& shader, const Matrix4x4& world_view, float size = 0.0f);
+	// texture: stage 0 of the draw (GeneralsX @feature dhaap 28/12/2026: the smoke flipbook gets its light vector companion).
+	static bool Begin(const ShaderClass& shader, const Matrix4x4& world_view, float size = 0.0f, const TextureBaseClass* texture = nullptr);
 	// Unbinds the soft program (if bound) and the depth sampler.
 	static void End();
 
@@ -100,12 +102,18 @@ public:
 	// nullptr (off). depth_tol: absolute stored-depth tolerance (GBufParams.y), rel_tol: relative (GBufParams.z).
 	static void Set_Unit_Mask(IDirect3DTexture8* gbuffer, unsigned width, unsigned height, float depth_tol, float rel_tol);
 
+	// GeneralsX @feature dhaap 28/12/2026 ModernSmokeLighting: the smoke flipbook is lit through its light vector texture
+	// (GXSmokeLM: sun side / shadow side / underglow from the gas itself) instead of a sphere over the billboard.
+	static void Set_Light_Vectors(bool onoff) { LightVectors = onoff; }
+
 	// GeneralsX @bugfix dhaap 26/12/2026 haze of this flush (ParticleAir.hlsli c49-c57, 9 registers), nullptr = none
 	static void Set_Air(const Vector4* air);
 
 private:
+	static bool						LightVectors;	// GeneralsX @feature dhaap 28/12/2026
 	static bool						LitOn;
 	static ShaderProgramClass*	LitProgram;
+	static ShaderProgramClass*	LitVecProgram;	// GeneralsX @feature dhaap 28/12/2026 light vector sprites
 	static bool						Enabled;
 	static bool						Marking;
 	static float					MarkSize;	// GeneralsX @bugfix dhaap 09/12/2026

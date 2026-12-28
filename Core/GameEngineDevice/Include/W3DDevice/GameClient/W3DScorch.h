@@ -89,7 +89,7 @@ private:
 		SCORCH_BUFFER_FULL,
 	};
 
-	Bool isDuplicate(const TScorch& scorch) const;
+	TScorch *findDuplicate(const TScorch& scorch);	///< a mark of the same type and size at the same spot
 	void updateScorches(WorldHeightMap& map);    ///< Update m_vertexScorch and m_indexScorch so all scorches will be drawn.
 	WriteScorchResult writeScorchToBuffer(const TScorch& scorch, WorldHeightMap& map, UnsignedInt diffuse,
 	                                      VertexFormatXYZDUV1* curVb, UnsignedShort* curIb);

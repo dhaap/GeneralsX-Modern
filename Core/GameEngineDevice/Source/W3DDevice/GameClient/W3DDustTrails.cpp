@@ -31,6 +31,7 @@
 #include <unordered_map>
 #include "Common/GameType.h"
 #include "Common/GlobalData.h"
+#include "Common/GraphicsMaster.h"
 #include "Common/Geometry.h"
 #include "Common/KindOf.h"
 #include "Common/TerrainTypes.h"
@@ -358,6 +359,14 @@ namespace
 			sys->m_emissionVolume.line.end.z = 0.35f;
 			sys->m_emissionVolume.line.start.y = -1.1f * minor;
 			sys->m_emissionVolume.line.end.y = 1.1f * minor;
+			// GeneralsX @feature dhaap 28/12/2026 ModernSmokeLighting (blind review: faint flat smudges that float beside the vehicle):
+			// the animated gas sprite, lit from the sun through its light vectors, born at the wheels
+			if (ParticleSystem::smokeTurnsFreely())
+			{
+				sys->setFlipbook(4, 4, 0.12f, 0.9f, "GXSmokeFB.tga");
+				sys->setSizeMultiplier(ParticleSystem::FLIPBOOK_SMOKE_SIZE);
+				sys->m_emissionVolume.line.start.x = sys->m_emissionVolume.line.end.x = -0.6f * major;
+			}
 		}
 	}
 
@@ -370,6 +379,11 @@ namespace
 			const Real a = std::min(1.0f, amount) * s_alphaScale * s_vdAlpha;
 			sys->m_alphaKey[0].var.setRange(0.0f, 0.0f); sys->m_alphaKey[0].frame = 0;
 			sys->m_alphaKey[1].var.setRange(0.34f * a, 0.44f * a); sys->m_alphaKey[1].frame = 6;
+			if (ParticleSystem::smokeTurnsFreely())
+			{
+				// GeneralsX @feature dhaap 28/12/2026 thick where it is thrown up, at once; the long thin hang stays as it was
+				sys->m_alphaKey[1].var.setRange(0.62f * a, 0.80f * a); sys->m_alphaKey[1].frame = 3;
+			}
 			// the keys stretch with the lifetime multiplier (the puffs fade out when they die, not at a fixed frame)
 			sys->m_alphaKey[2].var.setRange(0.16f * a, 0.28f * a); sys->m_alphaKey[2].frame = (UnsignedInt)(40.0f * s_vdLife);
 			sys->m_alphaKey[3].var.setRange(0.06f * a, 0.12f * a); sys->m_alphaKey[3].frame = (UnsignedInt)(95.0f * s_vdLife);
@@ -553,6 +567,7 @@ void W3DDustTrails::update(CameraClass *camera)
 			sys = TheParticleSystemManager->createParticleSystem(s_template, FALSE);
 			if (sys == nullptr)
 				continue;
+			GraphicsMaster::markModernOnly((UnsignedInt)sys->getSystemID());	// GeneralsX @bugfix dhaap 28/12/2026 hidden while the classic view is on
 			configureSystem(sys, c.major, c.minor);
 			sys->attachToDrawable(c.draw);
 			DustSlot ns;
@@ -695,6 +710,7 @@ void W3DDustTrails::addBlastRing(const Coord3D &pos, Real reach)
 	ParticleSystem *sys = TheParticleSystemManager->createParticleSystem(s_template, FALSE);
 	if (sys == nullptr)
 		return;
+	GraphicsMaster::markModernOnly((UnsignedInt)sys->getSystemID());	// GeneralsX @bugfix dhaap 28/12/2026 hidden while the classic view is on
 	RecentRing &rr = s_recentRings[s_recentRingNext];
 	s_recentRingNext = (s_recentRingNext + 1) % 16;
 	rr.x = pos.x; rr.y = pos.y; rr.frame = frame;
@@ -724,7 +740,9 @@ void W3DDustTrails::addBlastRing(const Coord3D &pos, Real reach)
 	sys->m_burstCount.setRange(count, count);
 	sys->m_burstDelay.setRange(1000.0f, 1000.0f);
 	sys->m_initialDelay.setRange(0.0f, 0.0f);
-	sys->setSystemLifetime(2);
+	// GeneralsX @bugfix dhaap 28/12/2026 (user report: smoke rings out of nowhere in the classic view) the dust template is endless, so with
+	// setSystemLifetime(2) every ring burst again each 1001 frames (33 s) for the rest of the match, in both views
+	sys->endAfter(2);
 	const Real a = std::min(1.0f, amount) * s_ringAlpha;
 	for (Int k = 0; k < MAX_KEYFRAMES; ++k)
 	{

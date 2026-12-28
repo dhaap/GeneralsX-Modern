@@ -246,6 +246,25 @@ namespace
 		return fire;
 	}
 
+	// GeneralsX @feature dhaap 28/12/2026 the flames where a flame thrower's jet lands (cached per template)
+	Bool isThrowerTarget(ParticleSystem *sys)
+	{
+		static std::unordered_map<const ParticleSystemTemplate *, Bool> s_known;
+		const ParticleSystemTemplate *tmpl = sys->getTemplate();
+		if (tmpl == nullptr)
+			return false;
+		auto it = s_known.find(tmpl);
+		if (it != s_known.end())
+			return it->second;
+		char name[128];
+		strlcpy(name, tmpl->getName().str(), sizeof(name));
+		for (char *c = name; *c; ++c)
+			*c = (char)tolower((unsigned char)*c);
+		const Bool is = strstr(name, "flamethrowertarget") != nullptr && sys->m_shaderType == ParticleSystemInfo::ADDITIVE;
+		s_known[tmpl] = is;
+		return is;
+	}
+
 	// smooth flicker in ~[0.7, 1.1]: three incommensurate sines
 	Real flicker(Real t, Real seed)
 	{
@@ -405,6 +424,8 @@ void W3DFireLights::update(RTS3DScene *scene, CameraClass *camera)
 	// ---- 1. gather fire systems into clusters -------------------------------------------------------
 	Cluster clusters[MAX_CLUSTERS];
 	Int numClusters = 0;
+	Vector3 throwerAt[4];	// GeneralsX @feature dhaap 28/12/2026
+	Int numThrower = 0;
 	ParticleSystemManager::ParticleSystemList &systems = TheParticleSystemManager->getAllParticleSystems();
 	for (ParticleSystemManager::ParticleSystemListIt it = systems.begin(); it != systems.end(); ++it)
 	{
@@ -412,6 +433,22 @@ void W3DFireLights::update(RTS3DScene *scene, CameraClass *camera)
 		if (sys == nullptr)
 			continue;
 		const UnsignedInt count = sys->getParticleCount();
+		// GeneralsX @feature dhaap 28/12/2026 ModernFireballLights (blind review: fire lights nothing around it): where a flame thrower's jet lands it
+		// burns for as long as the jet plays on it: one flickering light per place (the jet's systems live half a second each
+		// and are not lasting fires)
+		if (count != 0 && TheGlobalData->isModernFireballLights() && sys->getFirstParticle() != nullptr && isThrowerTarget(sys))
+		{
+			const Coord3D *fp = sys->getFirstParticle()->getPosition();
+			Bool nearThrower = false;	// not "near": a macro in windows.h
+			for (Int k = 0; k < numThrower && !nearThrower; ++k)
+				nearThrower = (throwerAt[k].X - fp->x) * (throwerAt[k].X - fp->x) + (throwerAt[k].Y - fp->y) * (throwerAt[k].Y - fp->y) < 45.0f * 45.0f;
+			if (!nearThrower && numThrower < 4 && !hiddenByShroud(*fp))
+			{
+				throwerAt[numThrower++].Set(fp->x, fp->y, fp->z);
+				addMotorLight(Vector3(fp->x, fp->y, fp->z + 6.0f), 1.5f * flicker((Real)nowMs * 0.001f, fp->x * 0.37f), false, 2.2f, 0.7f);
+			}
+			continue;
+		}
 		if (count == 0 || !isFireSystem(sys))
 			continue;
 		Coord3D p;

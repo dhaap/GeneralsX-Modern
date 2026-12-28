@@ -1044,11 +1044,28 @@ void Install(const char *product, const char *version, const char *userDataLeaf)
 	// every display that is not at 100 %: a blurred picture, and mouse positions that do not match the game's resolution.
 	if (getenv("GX_NO_DPI_AWARE") == nullptr)
 	{
-		typedef BOOL (WINAPI *SetProcessDPIAwareFn)(void);
-		HMODULE user32 = GetModuleHandleA("user32.dll");
-		SetProcessDPIAwareFn setAware = user32 ? (SetProcessDPIAwareFn)(void *)GetProcAddress(user32, "SetProcessDPIAware") : nullptr;
-		if (setAware)
-			setAware();
+		// GeneralsX @bugfix Claude 28/12/2026 Per-monitor awareness where Windows has it (8.1 and later). "System aware"
+		// only matches the scale the main display had at sign-in: when the scale of the display changes afterwards, as it
+		// can when the game switches the display to another resolution, Windows scales the window again and the
+		// full screen window no longer covers the screen it takes its mouse input from. A per-monitor aware window is
+		// never scaled. (Value 2 = PROCESS_PER_MONITOR_DPI_AWARE; the window frame keeps the system size.)
+		bool done = false;
+		HMODULE shcore = LoadLibraryA("shcore.dll");
+		if (shcore != nullptr)
+		{
+			typedef HRESULT (WINAPI *SetProcessDpiAwarenessFn)(int);
+			SetProcessDpiAwarenessFn setAwareness = (SetProcessDpiAwarenessFn)(void *)GetProcAddress(shcore, "SetProcessDpiAwareness");
+			if (setAwareness != nullptr)
+				done = SUCCEEDED(setAwareness(2));
+		}
+		if (!done)
+		{
+			typedef BOOL (WINAPI *SetProcessDPIAwareFn)(void);
+			HMODULE user32 = GetModuleHandleA("user32.dll");
+			SetProcessDPIAwareFn setAware = user32 ? (SetProcessDPIAwareFn)(void *)GetProcAddress(user32, "SetProcessDPIAware") : nullptr;
+			if (setAware)
+				setAware();
+		}
 	}
 
 	wchar_t exe[MAX_PATH];

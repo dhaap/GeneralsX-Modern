@@ -327,7 +327,11 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 		const Matrix3D &cameraToWorld = rinfo.Camera.Get_Transform();
 		const Int flipVariants = std::max<Int>(1, sys->getFlipbookVariants());
 		const Int flipCells = (canBatch && sys->getFlipbookLog2() > 0) ? (1 << (2 * sys->getFlipbookLog2())) / flipVariants : 0;
-		const Real sizeScale = sys->getDrawnSizeScale();	// GeneralsX @feature dhaap 24/12/2026 GraphicsMaster (1 in the modern view)
+		// GeneralsX @feature dhaap 28/12/2026 ModernParticleVariation: this emitter's own size and tint
+		const Real sizeScale = sys->getDrawnSizeScale() * sys->getVariationSize();	// GeneralsX @feature dhaap 24/12/2026 GraphicsMaster (1 in the modern view)
+		const Real flameGain = sys->getFlameGain();	// GeneralsX @feature dhaap 28/12/2026 ModernFlames
+		RGBColor varTint;
+		const Bool tinted = sys->getVariationTint(varTint);
 		const Coord3D *pos;
 		const RGBColor *color;
 		Real psize;
@@ -362,10 +366,31 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 			RGBAArray[pointCount].Y = color->green;
 			RGBAArray[pointCount].Z = color->blue;
 			RGBAArray[pointCount].W = p->getAlpha();
+			if (blast)
+				RGBAArray[pointCount].W = 1.0f;	// GeneralsX @feature dhaap 28/12/2026 burning gas: the alpha is its density (SoftParticlePS Blast)
+			if (flameGain != 1.0f)	// GeneralsX @feature dhaap 28/12/2026 ModernFlames
+			{
+				Vector4 &c = RGBAArray[pointCount];
+				c.X *= flameGain; c.Y *= flameGain; c.Z *= flameGain;
+				if (blast)
+				{
+					// the stock flame fades through black; burning gas that goes dark would be a black lump, so it thins out instead
+					const Real m = std::max(c.X, std::max(c.Y, c.Z));
+					const Real b = std::min(1.0f, m);
+					// burning at full heat whatever the stock tint (an orange tint read as cool gas: a flat orange cloud without a core)
+					const Real v = 0.7f + 0.3f * b;
+					c.X = v; c.Y = 0.9f * v; c.Z = 0.6f * v;
+					c.W = 0.8f * b * (2.0f - b);	// a flame is thinner than a fuel-air fireball: what burns shows through
+				}
+			}
+			if (tinted)
+			{
+				RGBAArray[pointCount].X *= varTint.red; RGBAArray[pointCount].Y *= varTint.green; RGBAArray[pointCount].Z *= varTint.blue;
+			}
 			if (shroud != nullptr)
 				shroudParticle(*shroud, *pos, sys->getShaderType(), RGBAArray[pointCount]);
 
-			angleArray[pointCount] = (uint8)(p->getAngle() * 255.0f / (2.0f * PI));
+			angleArray[pointCount] = (uint8)(sys->getDrawnAngle(p->getAngle(), p->getPersonality()) * 255.0f / (2.0f * PI));	// GeneralsX @feature dhaap 28/12/2026 (the particle's own angle unless a flipbook asks for more)
 
 			if (flipCells > 0)
 			{

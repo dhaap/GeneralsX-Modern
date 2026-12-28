@@ -59,6 +59,45 @@
 //#include "Common/PerfTimer.h"
 
 //static PerfTimer s_particleSys("ParticleSys::update", false, PERFMETRICS_LOGIC_STARTFRAME, PERFMETRICS_LOGIC_STOPFRAME);
+// GeneralsX @feature dhaap 28/12/2026 ModernSmokeLighting
+Bool ParticleSystem::smokeTurnsFreely()
+{
+	return TheGlobalData && GraphicsMaster::userModern(TheGlobalData->m_modernSmokeLighting)
+		&& GraphicsMaster::userOn(TheGlobalData->m_modernLitParticles) && GraphicsMaster::userOn(TheGlobalData->m_modernSoftParticles);
+}
+
+// GeneralsX @feature dhaap 28/12/2026 ModernSmokeLighting / ModernFlames
+Real ParticleSystem::getDrawnAngle( Real angle, UnsignedInt personality ) const
+{
+	if (m_turnMode == TURN_STOCK || GraphicsMaster::isClassic() || !TheGlobalData)
+		return angle;
+	if (m_turnMode == TURN_FREE)
+	{
+		if (!TheGlobalData->isModernSmokeLighting() || !TheGlobalData->isModernLitParticles() || !TheGlobalData->isModernSoftParticles())
+			return angle;
+		angle += (Real)((personality * 2654435761u) >> 20) * (2.0f * PI / 4096.0f);
+		return angle >= 2.0f * PI ? angle - 2.0f * PI * floorf(angle / (2.0f * PI)) : angle;
+	}
+	if (!TheGlobalData->isModernFlames())
+		return angle;
+	const Real a = 0.7f * sinf(angle);
+	return a < 0.0f ? a + 2.0f * PI : a;
+}
+
+// GeneralsX @feature dhaap 28/12/2026 ModernParticleVariation
+Real ParticleSystem::getVariationSize() const
+{
+	return (TheGlobalData && TheGlobalData->isModernParticleVariation()) ? m_varSize : 1.0f;
+}
+
+Bool ParticleSystem::getVariationTint( RGBColor &tint ) const
+{
+	if (!TheGlobalData || !TheGlobalData->isModernParticleVariation() || (m_varTint.red == 1.0f && m_varTint.green == 1.0f && m_varTint.blue == 1.0f))
+		return FALSE;
+	tint = m_varTint;
+	return TRUE;
+}
+
 //-------------------------------------------------------------------------------------------------
 
 // the singleton
@@ -1293,6 +1332,7 @@ ParticleSystem::ParticleSystem( const ParticleSystemTemplate *sysTemplate,
 	m_flipbookVariants = 1;
 	m_flipbookTexture = nullptr;
 	m_flipbookStockSprite = FALSE;
+	m_turnMode = TURN_STOCK;	// GeneralsX @feature dhaap 28/12/2026
 	m_flipbookPeriod = 0.0f;
 	m_motionSprite = m_glowOnly = FALSE;	// GeneralsX @feature dhaap 26/12/2026
 	m_flipbookStart = 0.0f;
@@ -1436,12 +1476,65 @@ ParticleSystem::ParticleSystem( const ParticleSystemTemplate *sysTemplate,
 		{
 			setFlipbook(4, 4, 0.05f, 0.9f, "GXSmokeFB.tga");
 			m_angleZ.setRange(-0.9f, 0.9f);	// its light is baked from above
+			m_turnMode = TURN_FREE;	// GeneralsX @feature dhaap 28/12/2026 ModernSmokeLighting: the light follows the turn (applied when drawn)
 			m_flipbookStockSprite = TRUE;	// GeneralsX @feature dhaap 24/12/2026 GraphicsMaster: the classic view draws the stock sprite at its stock size
 			m_sizeCoeff = FLIPBOOK_SMOKE_SIZE;	// the gas fills less of its cell than the still sprite
 			static const Bool log = getenv("GX_SMOKE_LOG") != nullptr;
 			if (log)
 				fprintf(stderr, "GX_SMOKE book %s\n", sysTemplate->getName().str());
 		}
+	}
+
+	// GeneralsX @feature dhaap 28/12/2026 ModernFlames (blind review: flame throwers and building fires are rows of glowing beads
+	// blown out to white). The stock flames are a still explosion sprite added to the screen, many layers deep. Here each
+	// particle is a lump of burning gas from the fire flipbook (heat + density, coloured by the soft particle program): it hides
+	// what is behind it, so layers do not sum to white, it rolls, and it cools to soot. Client look only; the classic view
+	// draws the stock sprite at its stock size.
+	m_flameGain = 1.0f;
+	m_stockSizeScale = 1.0f / FLIPBOOK_SMOKE_SIZE;
+	if (TheGlobalData && GraphicsMaster::userModern(TheGlobalData->m_modernFlames) && m_particleType == ParticleSystemInfo::PARTICLE
+		&& m_shaderType == ParticleSystemInfo::ADDITIVE && m_particleAlignment == ParticleSystemInfo::PARTICLE_ALIGNMENT_BILLBOARD)
+	{
+		AsciiString name = sysTemplate->getName();
+		name.toLower();
+		const Bool thrower = strstr(name.str(), "flamethrower") != nullptr;
+		if (m_particleTypeName.compareNoCase("EXexplo03.tga") == 0)
+		{
+			Real peak = 0.0f;
+			for (Int i = 0; i < MAX_KEYFRAMES; ++i)
+				peak = max(peak, m_colorKey[i].color.red);
+			// flames burn clean: the first third of the book, before the crests of the gas turn to soot
+			setFlipbook(3, 4, 0.04f, thrower ? 0.36f : 0.30f, "GXFireFB.tga");
+			m_flipbookStockSprite = TRUE;
+			m_sizeCoeff = FLIPBOOK_SMOKE_SIZE;
+			if (m_startSize.getMaximumValue() > 20.0f)
+			{
+				m_sizeCoeff = FLIPBOOK_SMOKE_SIZE * 0.72f;	// the big sheet of fire where a jet lands covered the whole target
+				m_stockSizeScale = 1.0f / m_sizeCoeff;
+			}
+			m_flameGain = peak > 0.05f ? min(4.0f, max(1.0f, 1.0f / peak)) : 1.0f;	// the layers no longer add up: each one at full strength
+			if (!thrower)
+				m_turnMode = TURN_UPRIGHT;	// the gas rises: upright, leaning either way (applied when drawn: the particle keeps its stock angle)
+		}
+		else if (thrower && strstr(m_particleTypeName.str(), "LnzFlar") != nullptr)
+		{
+			m_flameGain = 0.35f;	// the lens flare along the jet: a faint glow around the gas, not a string of lamps
+		}
+	}
+
+	// GeneralsX @feature dhaap 28/12/2026 ModernParticleVariation: soft media only (the same test as the blast waves): a tank
+	// volley or a row of burning buildings is not the same puff stamped several times. From the id: no random numbers drawn.
+	m_varSize = m_varLife = 1.0f;
+	m_varTint.red = m_varTint.green = m_varTint.blue = 1.0f;
+	if (m_blastReactive)
+	{
+		UnsignedInt h = (UnsignedInt)id * 2654435761u;
+		h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+		const Real a = (Real)(h & 1023) / 1023.0f, b = (Real)((h >> 10) & 1023) / 1023.0f, c = (Real)((h >> 20) & 1023) / 1023.0f;
+		m_varSize = 0.86f + 0.30f * a;
+		m_varLife = 0.85f + 0.35f * b;
+		const Real bright = 0.92f + 0.16f * c, warm = 0.035f * (2.0f * (Real)((h >> 5) & 255) / 255.0f - 1.0f);
+		m_varTint.red = bright * (1.0f + warm); m_varTint.green = bright; m_varTint.blue = bright * (1.0f - warm);
 	}
 
 	m_isStopped = false;
@@ -2122,6 +2215,8 @@ const ParticleInfo *ParticleSystem::generateParticleInfo( Int particleNum, Int p
 	info.m_angularRateZ = m_angularRateZ.getValue();
 
 	info.m_lifetime = (UnsignedInt)m_lifetime.getValue();
+	if (m_varLife != 1.0f && TheGlobalData && TheGlobalData->isModernParticleVariation())	// GeneralsX @feature dhaap 28/12/2026
+		info.m_lifetime = (UnsignedInt)((Real)info.m_lifetime * m_varLife + 0.5f);
 
 	info.m_size = m_startSize.getValue()*m_sizeCoeff*TheGlobalData->m_particleScale;
 	info.m_sizeRate = m_sizeRate.getValue()*m_sizeCoeff*TheGlobalData->m_particleScale;

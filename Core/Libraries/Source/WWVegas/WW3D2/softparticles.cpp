@@ -28,6 +28,8 @@
 #include "shader.h"
 #include "firelight.h"	// GeneralsX @bugfix dhaap 26/12/2026 
 #include "dx8wrapper.h"
+#include "assetmgr.h"	// GeneralsX @feature dhaap 28/12/2026 light vector sprites
+#include "texture.h"
 #include "W3DDevice/GameClient/W3DShaderBytecode.h"
 #include <algorithm>
 #include <bit>
@@ -102,6 +104,18 @@ namespace
 	// Dev override GX_PARTICLE_HDRGAIN.
 	const float SOFT_HDR_EMISSIVE_GAIN = 2.5f;
 
+	// GeneralsX @feature dhaap 28/12/2026 light vector sprites (SoftParticleLitPS c39, s4): the smoke flipbook GXSmokeFB has a
+	// companion GXSmokeLM (make_flipbooks.py) that says how each texel answers to light from a direction. Dev override
+	// GX_SMOKELM=sunGain,skyGain,pointGain.
+	enum { LIGHTVEC_PS = 39, LIGHTVEC_SAMPLER = 4 };
+	const char* const LIGHTVEC_BASE_NAME = "GXSmokeFB.tga";
+	const char* const LIGHTVEC_NAME = "GXSmokeLM.tga";
+	float			_LightVecTune[3] = { 0.85f, 0.84f, 2.2f };	// front lit = the plain picture (mean 0.74 x tint, as before)
+	bool			_LightVecTuneRead = false;
+	TextureClass*	_LightVecTex = nullptr;
+	const TextureBaseClass*	_LightVecBase = nullptr;	// the smoke flipbook, once seen (compared by pointer from then on)
+	bool			_LightVecBound = false;
+
 	Matrix4x4	_Projection(true);
 	Vector4		_ScreenMap(0.5f, -0.5f, 0.5f, 0.5f);
 	bool			_DepthBound = false;
@@ -116,8 +130,10 @@ bool						SoftParticlesClass::LastBatchOk	= false;
 bool						SoftParticlesClass::BatchChecked	= false;
 bool						SoftParticlesClass::Bound			= false;
 ShaderProgramClass*	SoftParticlesClass::Program		= nullptr;
+bool						SoftParticlesClass::LightVectors	= false;	// GeneralsX @feature dhaap 28/12/2026
 bool						SoftParticlesClass::LitOn			= false;	// GeneralsX @feature dhaap 07/12/2026 ModernLitParticles
 ShaderProgramClass*	SoftParticlesClass::LitProgram	= nullptr;
+ShaderProgramClass*	SoftParticlesClass::LitVecProgram	= nullptr;	// GeneralsX @feature dhaap 28/12/2026
 
 void SoftParticlesClass::Begin_Batch()
 {
@@ -342,7 +358,7 @@ void SoftParticlesClass::Set_Air(const Vector4* air)
 	if (!air) _Air[8].Set(0.0f, 0.0f, 0.0f, 0.0f);
 }
 
-bool SoftParticlesClass::Begin(const ShaderClass& shader, const Matrix4x4& world_view, float size)
+bool SoftParticlesClass::Begin(const ShaderClass& shader, const Matrix4x4& world_view, float size, const TextureBaseClass* texture)
 {
 	if (!Enabled) {
 		End();
@@ -370,6 +386,27 @@ bool SoftParticlesClass::Begin(const ShaderClass& shader, const Matrix4x4& world
 			LitProgram = ShaderProgramClass::Create("SoftParticleLit", W3DShaderBytecode::SoftParticleLitVS, W3DShaderBytecode::SoftParticleLitPS);
 		}
 		if (LitProgram && !LitProgram->Has_Failed()) program = LitProgram;
+		// GeneralsX @feature dhaap 28/12/2026 light vector sprites: the smoke flipbook is lit from its companion texture,
+		// by a program of its own (the branch in the common one cost every lit particle)
+		if (program == LitProgram && LightVectors && texture != nullptr) {
+			if (_LightVecBase == nullptr && texture->Get_Texture_Name().Compare_No_Case(LIGHTVEC_BASE_NAME) == 0) {
+				_LightVecBase = texture;
+			}
+			if (texture == _LightVecBase) {
+				if (_LightVecTex == nullptr && WW3DAssetManager::Get_Instance() != nullptr) {
+					_LightVecTex = WW3DAssetManager::Get_Instance()->Get_Texture(LIGHTVEC_NAME);
+				}
+				if (_LightVecTex != nullptr && !_LightVecTex->Is_Initialized()) {
+					_LightVecTex->Init();
+				}
+				if (_LightVecTex != nullptr && _LightVecTex->Is_Initialized() && _LightVecTex->Peek_D3D_Base_Texture() != nullptr && !_LightVecTex->Is_Missing_Texture()) {
+					if (!LitVecProgram) {
+						LitVecProgram = ShaderProgramClass::Create("SoftParticleLitVec", W3DShaderBytecode::SoftParticleLitVS, W3DShaderBytecode::SoftParticleLitVecPS);
+					}
+					if (LitVecProgram && !LitVecProgram->Has_Failed()) program = LitVecProgram;
+				}
+			}
+		}
 	}
 	if (!DX8Wrapper::Set_Program(program)) {
 		Bound = false;
@@ -441,11 +478,25 @@ bool SoftParticlesClass::Begin(const ShaderClass& shader, const Matrix4x4& world
 	ps[4].Set(zfar / fade_dist, emissive ? 1.0f : 0.0f, s_maskFloor, hdr_gain);
 	DX8Wrapper::Set_PS_Constants(SOFT_PS_FOG_COLOR, &ps[0], 1);
 	DX8Wrapper::Set_PS_Constants(SOFT_PS_COMBINE, &ps[1], 4);
-	if (program == LitProgram) {
+	if (program == LitProgram || program == LitVecProgram) {
 		DX8Wrapper::Set_VS_Matrix(LIT_VS_VIEW_TO_WORLD, _LitViewToWorld);
 		DX8Wrapper::Set_PS_Constants(LIT_PS_BASE, _LitPS, LIT_PS_COUNT);
 		if (_LitShadow) {
 			SunShadowMapClass::Apply_Receiver();	// c2-c9 + s7
+		}
+		if (program == LitVecProgram) {	// GeneralsX @feature dhaap 28/12/2026 light vector sprites
+			DX8Wrapper::Set_Texture(LIGHTVEC_SAMPLER, _LightVecTex);
+			_LightVecBound = true;
+			if (!_LightVecTuneRead) {
+				_LightVecTuneRead = true;
+				if (const char* env = getenv("GX_SMOKELM")) {
+					float v[3];
+					const int n = sscanf(env, "%f,%f,%f", &v[0], &v[1], &v[2]);
+					for (int i = 0; i < n; ++i) _LightVecTune[i] = v[i];
+				}
+			}
+			const Vector4 lv(1.0f, _LightVecTune[0], _LightVecTune[1], _LightVecTune[2]);
+			DX8Wrapper::Set_PS_Constants(LIGHTVEC_PS, &lv, 1);
 		}
 	}
 
@@ -493,7 +544,7 @@ void SoftParticlesClass::End()
 {
 	if (Bound) {
 		Bound = false;
-		if (DX8Wrapper::Get_Program() == Program || (LitProgram && DX8Wrapper::Get_Program() == LitProgram)) {
+		if (DX8Wrapper::Get_Program() == Program || (LitProgram && DX8Wrapper::Get_Program() == LitProgram) || (LitVecProgram && DX8Wrapper::Get_Program() == LitVecProgram)) {
 			DX8Wrapper::Clear_Program();
 		}
 	}
@@ -509,6 +560,12 @@ void SoftParticlesClass::End()
 			DX8Wrapper::Set_DX8_Texture(REVEAL_SAMPLER, nullptr);
 		}
 	}
+	if (_LightVecBound) {	// GeneralsX @feature dhaap 28/12/2026 light vector sprites
+		_LightVecBound = false;
+		if (DX8Wrapper::_Get_D3D_Device8()) {
+			DX8Wrapper::Set_Texture(LIGHTVEC_SAMPLER, nullptr);
+		}
+	}
 }
 
 void SoftParticlesClass::Shutdown()
@@ -519,5 +576,9 @@ void SoftParticlesClass::Shutdown()
 	_RevealTex = nullptr;
 	REF_PTR_RELEASE(Program);
 	REF_PTR_RELEASE(LitProgram);	// GeneralsX @feature dhaap 07/12/2026 ModernLitParticles
+	REF_PTR_RELEASE(LitVecProgram);	// GeneralsX @feature dhaap 28/12/2026
 	LitOn = false;
+	REF_PTR_RELEASE(_LightVecTex);	// GeneralsX @feature dhaap 28/12/2026 light vector sprites
+	_LightVecBase = nullptr;
+	_LightVecBound = false;
 }
