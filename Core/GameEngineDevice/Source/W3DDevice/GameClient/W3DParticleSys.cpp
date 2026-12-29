@@ -330,6 +330,7 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 		// GeneralsX @feature dhaap 28/12/2026 ModernParticleVariation: this emitter's own size and tint
 		const Real sizeScale = sys->getDrawnSizeScale() * sys->getVariationSize();	// GeneralsX @feature dhaap 24/12/2026 GraphicsMaster (1 in the modern view)
 		const Real flameGain = sys->getFlameGain();	// GeneralsX @feature dhaap 28/12/2026 ModernFlames
+		const Int glowStride = sys->getGlowStride();	// GeneralsX @bugfix dhaap 29/12/2026 radiation glow
 		RGBColor varTint;
 		const Bool tinted = sys->getVariationTint(varTint);
 		const Coord3D *pos;
@@ -345,6 +346,8 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 		for (Particle *p = sys->getFirstParticle(); p; p = p->m_systemNext)
 		{
 			if (p->isCulled())
+				continue;
+			if (glowStride > 1 && (UnsignedInt)p->getPersonality() % (UnsignedInt)glowStride != 0)
 				continue;
 
 			pos = p->getPosition();
@@ -372,15 +375,21 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 			{
 				Vector4 &c = RGBAArray[pointCount];
 				c.X *= flameGain; c.Y *= flameGain; c.Z *= flameGain;
+				if (glowStride > 0)
+					{ c.Y *= 0.76f; c.Z *= 0.25f; }
 				if (blast)
 				{
+					const Bool blue = c.Z > c.X;	// GeneralsX @bugfix dhaap 29/12/2026 black napalm burns blue
 					// the stock flame fades through black; burning gas that goes dark would be a black lump, so it thins out instead
 					const Real m = std::max(c.X, std::max(c.Y, c.Z));
 					const Real b = std::min(1.0f, m);
 					// burning at full heat whatever the stock tint (an orange tint read as cool gas: a flat orange cloud without a core)
 					const Real v = 0.7f + 0.3f * b;
-					c.X = v; c.Y = 0.9f * v; c.Z = 0.6f * v;
-					c.W = 0.8f * b * (2.0f - b);	// a flame is thinner than a fuel-air fireball: what burns shows through
+					if (blue)
+						{ c.X = 0.75f * v; c.Y = 0.72f * v; c.Z = v; }	// blue above red tells the shader
+					else
+						{ c.X = v; c.Y = 0.96f * v; c.Z = 0.6f * v; }
+					c.W = 0.92f * b * (2.0f - b);	// a flame is thinner than a fuel-air fireball: what burns shows through
 				}
 			}
 			if (tinted)

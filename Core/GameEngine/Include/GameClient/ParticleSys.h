@@ -453,7 +453,7 @@ public:
 		PARTICLE_ALIGNMENT_CONFORMING,		///< Align the particle as projected on the terrain.
 		PARTICLE_ALIGNMENT_TYPE_COUNT
 	};
-	Bool m_drapedGlow = FALSE;							///< see getParticleAlignment()
+	Int m_glowStride = 0;
 	ParticleAlignmentType m_particleAlignment;		///< align particles toward the camera or with the XY plane.
 	Bool m_isEmitAboveGroundOnly;								///< if true, only emit particles when the system is above ground.
 	Bool m_isParticleUpTowardsEmitter;					///< if true, align the up direction to be towards the emitter.
@@ -702,8 +702,7 @@ public:
 	Bool isUsingVolumeParticles() const { return m_particleType == VOLUME_PARTICLE; }
 	UnsignedInt getVolumeParticleDepth() const { return m_volumeParticleDepth; }
 
-	// GeneralsX @bugfix dhaap 28/12/2026 a glow lying on the ground follows hills (flat, a slope cut it off along a hard line); not in the classic view
-	ParticleAlignmentType getParticleAlignment() const { return m_drapedGlow && !GraphicsMaster::isClassic() ? PARTICLE_ALIGNMENT_CONFORMING : m_particleAlignment; }
+	ParticleAlignmentType getParticleAlignment() const { return m_particleAlignment; }
 	Bool isFieldParticle() const { return m_particleAlignment != PARTICLE_ALIGNMENT_BILLBOARD; }
 
 	ParticleShaderType getShaderType() const { return m_shaderType; }
@@ -778,6 +777,8 @@ public:
 	void setTurnMode( TurnMode mode ) { m_turnMode = mode; }
 	Real getDrawnAngle( Real angle, UnsignedInt personality ) const;
 	// GeneralsX @feature dhaap 28/12/2026 ModernParticleVariation (1 / white while the option is off or the classic view is on)
+	/// radiation glow: draw one particle in this many (0 = not such a system), see the constructor
+	Int getGlowStride() const { return GraphicsMaster::isClassic() ? 0 : m_glowStride; }
 	Real getFlameGain() const { return GraphicsMaster::isClassic() ? 1.0f : m_flameGain; }	// GeneralsX @feature dhaap 28/12/2026 ModernFlames
 	Real getVariationSize() const;
 	Bool getVariationTint( RGBColor &tint ) const;	///< FALSE: none

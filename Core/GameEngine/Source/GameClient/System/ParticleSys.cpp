@@ -1507,11 +1507,13 @@ ParticleSystem::ParticleSystem( const ParticleSystemTemplate *sysTemplate,
 			setFlipbook(3, 4, 0.04f, thrower ? 0.36f : 0.30f, "GXFireFB.tga");
 			m_flipbookStockSprite = TRUE;
 			m_sizeCoeff = FLIPBOOK_SMOKE_SIZE;
-			if (m_startSize.getMaximumValue() > 20.0f)
-			{
+			if (strstr(name.str(), "flamethrowertarget") != nullptr)
 				m_sizeCoeff = FLIPBOOK_SMOKE_SIZE * 0.72f;	// the big sheet of fire where a jet lands covered the whole target
-				m_stockSizeScale = 1.0f / m_sizeCoeff;
-			}
+			// GeneralsX @bugfix dhaap 29/12/2026 (user report) burning ground was a few small lumps: the stock sprites overlap into one
+			// sheet, a flipbook flame fills only the middle of its cell in the first third of the book
+			else if (!thrower && m_startSize.getMaximumValue() > 10.0f)
+				m_sizeCoeff = FLIPBOOK_SMOKE_SIZE * 1.55f;
+			m_stockSizeScale = 1.0f / m_sizeCoeff;
 			m_flameGain = peak > 0.05f ? min(4.0f, max(1.0f, 1.0f / peak)) : 1.0f;	// the layers no longer add up: each one at full strength
 			if (!thrower)
 				m_turnMode = TURN_UPRIGHT;	// the gas rises: upright, leaning either way (applied when drawn: the particle keeps its stock angle)
@@ -1526,8 +1528,18 @@ ParticleSystem::ParticleSystem( const ParticleSystemTemplate *sysTemplate,
 	if (TheGlobalData && GraphicsMaster::userModern(TheGlobalData->m_modernNuke) && m_particleAlignment == PARTICLE_ALIGNMENT_XYPLANAR
 		&& (sysTemplate->getName().startsWithNoCase("RadiationField") || sysTemplate->getName().startsWithNoCase("NukeRadiation")))
 	{
-		m_drapedGlow = TRUE;
-		m_flameGain = 0.035f;
+		// GeneralsX @bugfix dhaap 29/12/2026 (user report) 0.035 hid the danger zone altogether. Many faint layers only add up to a pale
+		// haze that drowns in the sand: fewer, stronger patches in deep orange keep the pattern of the sprite (W3DParticleSys).
+		static Real s_large = -1.0f, s_small = 0.95f;
+		if (s_large < 0.0f)
+		{
+			s_large = 0.55f;
+			if (const char *e = getenv("GX_RADIATION"))	// dev: large,small
+				sscanf(e, "%f,%f", &s_large, &s_small);
+		}
+		const Bool large = sysTemplate->getName().startsWithNoCase("RadiationFieldLarge");
+		m_flameGain = large ? s_large : s_small;
+		m_glowStride = large ? 2 : 1;
 	}
 
 	// GeneralsX @feature dhaap 28/12/2026 ModernParticleVariation: soft media only (the same test as the blast waves): a tank
