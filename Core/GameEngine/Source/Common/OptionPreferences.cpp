@@ -1583,6 +1583,12 @@ Bool OptionPreferences::getModernNuke(Bool defaultVal) const
 	return parsePrefBool(find("ModernNuke"), end(), defaultVal);
 }
 
+// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon option
+Bool OptionPreferences::getModernParticleCannon(Bool defaultVal) const
+{
+	return parsePrefBool(find("ModernParticleCannon"), end(), defaultVal);
+}
+
 // GeneralsX @feature dhaap 26/12/2026 ModernHUD option
 Bool OptionPreferences::getModernHUD(Bool defaultVal) const
 {

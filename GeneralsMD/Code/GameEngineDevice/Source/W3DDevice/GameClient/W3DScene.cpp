@@ -81,6 +81,7 @@
 #include "WW3D2/colorspace.h"
 
 #include "WW3D2/shdlib.h"
+#include "W3DDevice/GameClient/W3DParticleCannonFX.h"
 #include "W3DDevice/GameClient/W3DEffekseer.h"	// GeneralsX @feature dhaap 27/12/2026 ModernEffekseer
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -1046,12 +1047,16 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 				lit.PointPos[slot].Set(pos.X, pos.Y, pos.Z, range);
 				lit.PointColor[slot].Set(diffuse.X, diffuse.Y, diffuse.Z, 0.0f);
 			}
+			W3DParticleCannonFX::addParticleLights(rinfo.Camera, lit);	// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon
 			SoftParticlesClass::Set_Lighting(&lit);
 		}
 		// GeneralsX @bugfix dhaap 26/12/2026 haze and height fog under the particles
 		SoftParticlesClass::Set_Air(nullptr);
 		if (particlePass && TheW3DPostProcess != nullptr && TheW3DPostProcess->isPostProcessActive())
+		{
+			TheW3DPostProcess->renderParticleCannonInScene(false);	// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon
 			TheW3DPostProcess->renderAtmosphereInScene();
+		}
 		if (particlePass)
 			DoParticles(rinfo);	//queue up particles for rendering.
 
@@ -1059,6 +1064,8 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 		// GeneralsX @feature dhaap 27/12/2026 ModernEffekseer: Effekseer effects over the engine's own particles, still inside the scene target
 		if (particlePass)
 			W3DEffekseer::render(rinfo.Camera);
+		if (particlePass && TheW3DPostProcess != nullptr)
+			TheW3DPostProcess->renderParticleCannonInScene(true);	// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon
 		SoftParticlesClass::Set_Lighting(nullptr);	// GeneralsX @feature dhaap 07/12/2026 ModernLitParticles
 		SoftParticlesClass::Set_Unit_Mask(nullptr, 0, 0, 0.0f, 0.0f);	// GeneralsX @feature dhaap 08/12/2026 ModernUnitReveal
 		SoftParticlesClass::Set_Air(nullptr);	// GeneralsX @bugfix dhaap 26/12/2026 

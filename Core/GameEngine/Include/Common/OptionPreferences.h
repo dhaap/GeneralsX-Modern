@@ -218,6 +218,7 @@ public:
 	Bool getModernEffekseer(Bool defaultVal = FALSE) const; // GeneralsX @feature dhaap 27/12/2026 ModernEffekseer
 	Bool getModernFireballs(Bool defaultVal = FALSE) const; // GeneralsX @feature dhaap 24/12/2026 ModernFireballs
 	Bool getModernNuke(Bool defaultVal = FALSE) const; // GeneralsX @feature dhaap 25/12/2026 ModernNuke: nuclear detonations with a rolling mushroom cloud (W3DNukeFX)
+	Bool getModernParticleCannon(Bool defaultVal = FALSE) const; // GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon: orbital beam, molten furrow and light of the particle cannon (W3DParticleCannonFX)
 	Bool getModernCookOff(Bool defaultVal = TRUE) const; // GeneralsX @feature dhaap 27/12/2026 ModernCookOff
 	Bool getModernMotionBlur(Bool defaultVal = FALSE) const; // GeneralsX @feature dhaap 27/12/2026 ModernMotionBlur: camera + fast-object motion blur
 	Bool getModernHUD(Bool defaultVal = FALSE) const; // GeneralsX @feature dhaap 25/12/2026 ModernHUD: nuclear detonations with a rolling mushroom cloud (W3DNukeFX)

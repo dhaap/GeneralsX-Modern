@@ -231,6 +231,7 @@ public:
 	Bool m_modernFireballs; // GeneralsX @feature dhaap 24/12/2026 ModernFireballs: explosions burst as a fireball rolling into its own black smoke, flash, burning fragments, embers
 	Bool m_modernEffekseer; // GeneralsX @feature dhaap 27/12/2026 ModernEffekseer stage 1: Effekseer particle effects through the D3D9 bridge (no gameplay hooks yet: GX_DEV "efk" only)
 	Bool m_modernNuke; // GeneralsX @feature dhaap 25/12/2026 ModernNuke: nuclear detonations with a rolling mushroom cloud (W3DNukeFX)
+	Bool m_modernParticleCannon; // GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon: orbital beam, molten furrow and light of the particle cannon (W3DParticleCannonFX)
 	Bool m_modernCookOff; // GeneralsX @feature dhaap 27/12/2026 ModernCookOff: a knocked-out tank may burn its ammunition off: a jet of flame out of the hull, pops, sparks (W3DProjectileFX)
 	Bool m_modernMotionBlur; // GeneralsX @feature dhaap 27/12/2026 ModernMotionBlur: camera + fast-object motion blur in HDR before the tonemap (W3DMotionBlur)
 	Bool m_modernHUD; // GeneralsX @feature dhaap 26/12/2026 ModernHUD: sharp HUD images made from the installed art (W3DHudArt)
@@ -338,6 +339,7 @@ public:
 	Bool isModernFireballs() const { return m_modernRenderer && m_modernFireballs; } // GeneralsX @feature dhaap 24/12/2026 ModernFireballs
 	Bool isModernEffekseer() const { return m_modernRenderer && m_modernEffekseer; } // GeneralsX @feature dhaap 27/12/2026 ModernEffekseer (the D3D9 bridge is checked where it is used: W3DEffekseer::isAvailable)
 	Bool isModernNuke() const { return m_modernRenderer && m_modernNuke; } // GeneralsX @feature dhaap 25/12/2026 ModernNuke: nuclear detonations with a rolling mushroom cloud (W3DNukeFX)
+	Bool isModernParticleCannon() const { return m_modernRenderer && m_modernParticleCannon; } // GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon: orbital beam, molten furrow and light of the particle cannon (W3DParticleCannonFX)
 	Bool isModernCookOff() const { return m_modernRenderer && m_modernCookOff; } // GeneralsX @feature dhaap 27/12/2026 ModernCookOff
 	Bool isModernMotionBlur() const { return m_modernRenderer && m_modernMotionBlur; } // GeneralsX @feature dhaap 27/12/2026 ModernMotionBlur
 	Bool isModernHUD() const { return m_modernRenderer && m_modernHUD; } // GeneralsX @feature dhaap 26/12/2026 ModernHUD: sharp HUD images made from the installed art (W3DHudArt)
@@ -390,7 +392,7 @@ public:
 	Bool isModernWaterDepth() const { return m_modernRenderer && m_modernWater && m_modernWaterDepth; } // GeneralsX @feature dhaap 30/11/2026 ModernWaterDepth (needs ModernWater, SM3 + depth prepass)
 	Bool isModernFoliageAA() const { return m_modernRenderer && m_modernFoliageAA; } // GeneralsX @feature dhaap 30/11/2026 ModernFoliageAA
 	Bool isModernMeshSmoothing() const { return m_modernRenderer && m_modernMeshSmoothing; } // GeneralsX @feature dhaap 30/11/2026 ModernMeshSmoothing (CPU, load time)
-	Bool isSceneDepthNeeded() const { return isModernAO() || isModernAtmosphere() || isModernSoftParticles() || isModernWaterDepth() || isModernContactShadows() || isModernSSGI() || isModernTAA() || isModernHeightFog() || isModernSunShafts() || isModernWeather(); } // GeneralsX @feature dhaap 30/11/2026 camera depth prepass users (+ ModernTAA 07/12/2026)
+	Bool isSceneDepthNeeded() const { return isModernAO() || isModernAtmosphere() || isModernSoftParticles() || isModernWaterDepth() || isModernContactShadows() || isModernSSGI() || isModernTAA() || isModernHeightFog() || isModernSunShafts() || isModernWeather() || isModernParticleCannon(); } // GeneralsX @feature dhaap 30/11/2026 camera depth prepass users (+ ModernTAA 07/12/2026)
 	Bool isAirUnitGroundIndicator() const { return m_airUnitGroundIndicator; }
 	Bool m_useShadowDecals;
 	Int  m_textureReductionFactor;	//how much to cut texture resolution: 2 is half, 3 is quarter, etc.

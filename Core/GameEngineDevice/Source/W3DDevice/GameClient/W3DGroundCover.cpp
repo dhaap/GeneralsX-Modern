@@ -578,6 +578,8 @@ struct State
 	std::vector<UnsignedByte> objectMask;	// 1 = structure / immobile footprint
 	UnsignedInt objectMaskTime = 0;
 	Bool objectMaskValid = FALSE;
+	struct Burn { Real x, y, radius; };
+	std::vector<Burn> burns;	// see burnOff()
 	Bool built = FALSE;
 	Bool failed = FALSE;
 
@@ -750,6 +752,8 @@ void updateObjectMask()
 	s.objectMaskTime = now;
 	s.objectMaskValid = TRUE;
 	s.objectMask.assign(s.maskW * s.maskH, 0);
+	for (const State::Burn &b : s.burns)
+		stampFootprint(s.objectMask, b.x, b.y, 0.0f, b.radius, -1.0f);
 	if (TheGameClient == nullptr)
 		return;
 	for (Drawable *d = TheGameClient->firstDrawable(); d != nullptr; d = d->getNextDrawable())
@@ -1043,8 +1047,17 @@ void releaseDevice()
 
 } // namespace
 
+void W3DGroundCover::burnOff(Real x, Real y, Real radius)
+{
+	if (s.burns.size() >= 512)
+		s.burns.erase(s.burns.begin());
+	s.burns.push_back({ x, y, radius });
+	s.objectMaskValid = FALSE;
+}
+
 void W3DGroundCover::reset()
 {
+	s.burns.clear();
 	s.chunks.clear();
 	s.staticMask.clear();
 	s.objectMask.clear();

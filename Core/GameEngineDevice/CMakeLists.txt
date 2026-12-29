@@ -71,6 +71,7 @@ set(GAMEENGINEDEVICE_SRC
     Include/W3DDevice/GameClient/HudArtUpscale.h
     Include/W3DDevice/GameClient/W3DHudArt.h
     Include/W3DDevice/GameClient/W3DNukeFX.h
+    Include/W3DDevice/GameClient/W3DParticleCannonFX.h
     Include/W3DDevice/GameClient/W3DProjectileFX.h
     Include/W3DDevice/GameClient/W3DEffekseer.h
     Include/W3DDevice/GameClient/W3DGroundCover.h
@@ -189,6 +190,7 @@ set(GAMEENGINEDEVICE_SRC
     Source/W3DDevice/GameClient/HudArtUpscale.cpp
     Source/W3DDevice/GameClient/W3DHudArt.cpp
     Source/W3DDevice/GameClient/W3DNukeFX.cpp
+    Source/W3DDevice/GameClient/W3DParticleCannonFX.cpp
     Source/W3DDevice/GameClient/W3DProjectileFX.cpp
     Source/W3DDevice/GameClient/W3DEffekseer.cpp
     Source/W3DDevice/GameClient/W3DGroundCover.cpp

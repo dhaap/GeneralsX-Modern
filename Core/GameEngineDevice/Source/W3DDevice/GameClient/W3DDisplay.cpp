@@ -65,6 +65,7 @@ static void drawFramerateBar();
 #include "Common/DrawModule.h"
 #include "Common/SpecialPower.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/SpecialPowerUpdateModule.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -143,6 +144,7 @@ static void drawFramerateBar();
 #include "W3DDevice/GameClient/W3DBuildingDamage.h"	// GeneralsX @feature dhaap 22/12/2026 ModernBuildingDamage
 #include "W3DDevice/GameClient/W3DJetVapor.h"	// GeneralsX @feature dhaap 10/12/2026 ModernJetVapor
 #include "W3DDevice/GameClient/W3DNukeFX.h"
+#include "W3DDevice/GameClient/W3DParticleCannonFX.h"
 #include "W3DDevice/GameClient/W3DHudArt.h"
 #include "W3DDevice/GameClient/W3DEffekseer.h"	// GeneralsX @feature dhaap 27/12/2026 ModernEffekseer
 #include "W3DDevice/GameClient/W3DProjectileFX.h"	// GeneralsX @feature dhaap 17/12/2026 ModernProjectiles
@@ -1318,6 +1320,7 @@ void W3DDisplay::reset()
 	W3DDestruction::reset();	// GeneralsX @feature dhaap 11/12/2026 ModernDestruction
 	W3DBuildingDamage::reset();	// GeneralsX @feature dhaap 22/12/2026 ModernBuildingDamage
 	W3DJetVapor::reset();	// GeneralsX @feature dhaap 10/12/2026 ModernJetVapor
+	W3DParticleCannonFX::reset();	// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon
 	W3DNukeFX::reset();	// GeneralsX @feature dhaap 25/12/2026 ModernNuke
 	W3DProjectileFX::reset();	// GeneralsX @feature dhaap 17/12/2026 ModernProjectiles
 	W3DEffekseer::reset();	// GeneralsX @feature dhaap 27/12/2026 ModernEffekseer
@@ -2525,6 +2528,23 @@ Bool W3DDisplay_DevPowerSpawned(const char *power, Real fx, Real fy)
 	return TRUE;
 }
 
+// GeneralsX @feature dhaap 28/12/2026 GX_DEV "steer": the player's click that drives a running strike (particle cannon). Changes game logic.
+Bool W3DDisplay_DevSteerSpawned(Real fx, Real fy)
+{
+	Object *obj = TheGameLogic ? TheGameLogic->findObjectByID(s_devLastSpawn) : nullptr;
+	WorldHeightMap *map = TheTerrainRenderObject ? TheTerrainRenderObject->getMap() : nullptr;
+	SpecialPowerUpdateInterface *u = obj ? obj->findSpecialPowerWithOverridableDestinationActive() : nullptr;
+	if (u == nullptr || map == nullptr)
+		return FALSE;
+	const Real border = (Real)map->getBorderSizeInline();
+	Coord3D pos;
+	pos.x = ((Real)map->getXExtent() - 2.0f * border) * fx * MAP_XY_FACTOR;
+	pos.y = ((Real)map->getYExtent() - 2.0f * border) * fy * MAP_XY_FACTOR;
+	pos.z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight(pos.x, pos.y) : 0.0f;
+	u->setSpecialPowerOverridableDestination(&pos);
+	return TRUE;
+}
+
 Bool W3DDisplay_DevMoveSpawned(Real fx, Real fy)
 {
 	if (TheGameLogic == nullptr || TheTerrainRenderObject == nullptr || TheTerrainRenderObject->getMap() == nullptr)
@@ -2860,6 +2880,7 @@ AGAIN:
 
 			TheParticleSystemManager->DRAW();
 			// GeneralsX @feature dhaap 17/12/2026 ModernProjectiles: missile flames / trails / motor lights on the drawn positions (no-op unless on; before the fire lights)
+			W3DParticleCannonFX::update(primaryW3DView->get3DCamera());	// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon
 			W3DNukeFX::update(primaryW3DView->get3DCamera());	// GeneralsX @feature dhaap 25/12/2026 ModernNuke
 			W3DProjectileFX::update(primaryW3DView->get3DCamera());
 			W3DEffekseer::update();	// GeneralsX @feature dhaap 27/12/2026 ModernEffekseer: advance the effects by the render clock (no-op unless one plays)

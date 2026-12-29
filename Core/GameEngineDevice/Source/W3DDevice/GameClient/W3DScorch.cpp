@@ -32,6 +32,8 @@
 #include "WW3D2/texture.h"
 #include "WW3D2/shaderprogram.h"	// GeneralsX @feature dhaap 12/12/2026 ModernCraters per-pixel lighting
 #include "W3DDevice/GameClient/W3DShaderBytecode.h"
+#include <algorithm>
+#include <vector>
 #include "W3DDevice/GameClient/W3DTerrainRefine.h"	// GeneralsX @bugfix dhaap 12/12/2026 craters on the refined terrain
 #include <math.h>
 #include <stdio.h>
@@ -207,8 +209,13 @@ void W3DScorch::freeBuffers()
 	m_needCraterRecompute = true;
 }
 
+// GeneralsX @bugfix dhaap 28/12/2026 see scorchLift()
+static std::vector<float> s_lift;	// < 0 = not known yet
+static const void *s_liftMap = nullptr;
+
 void W3DScorch::clearAllScorches()
 {
+	s_liftMap = nullptr;
 	m_scorches.clear();
 	m_craters.clear();	// GeneralsX @feature dhaap 11/12/2026 ModernCraters
 	invalidateBuffers();
@@ -343,6 +350,83 @@ void W3DScorch::drawScorches(WorldHeightMap& map)
 	}
 }
 
+// GeneralsX @bugfix dhaap 12/12/2026 ModernCraters: the crater grid has half-cell spacing and lies on the higher of the
+// coarse surface and the ModernTerrainMesh Catmull-Rom surface (+ a small lift). On the coarse cell grid alone the refined
+// terrain (up to ~1-3 units above it on curved ground) hid whole cells of the crater from the depth test: hard-edged
+// unshaded patches inside the crater.
+namespace
+{
+	Real craterCoarseHeight(WorldHeightMap &map, Int i, Int j)
+	{
+		const Int b = map.getBorderSizeInline();
+		i = i < -b ? -b : (i > map.getXExtent() - b - 1 ? map.getXExtent() - b - 1 : i);
+		j = j < -b ? -b : (j > map.getYExtent() - b - 1 ? map.getYExtent() - b - 1 : j);
+		return map.getDataPtr()[(i + b) + (j + b) * map.getXExtent()] * MAP_HEIGHT_SCALE;
+	}
+	/// surface height at half-cell grid point (a, b) = (2 i, 2 j) + {0, 1}: never below either triangle of the coarse cell
+	/// nor below the refined surface
+	Real craterSurfaceHeight(WorldHeightMap &map, Int a, Int b)
+	{
+		const Int i = a >> 1, j = b >> 1;	// arithmetic shift: floor for negative border indices
+		const Bool hx = (a & 1) != 0, hy = (b & 1) != 0;
+		Real h;
+		if (!hx && !hy)
+			h = craterCoarseHeight(map, i, j);
+		else if (hx && !hy)
+			h = 0.5f * (craterCoarseHeight(map, i, j) + craterCoarseHeight(map, i + 1, j));
+		else if (!hx && hy)
+			h = 0.5f * (craterCoarseHeight(map, i, j) + craterCoarseHeight(map, i, j + 1));
+		else
+		{
+			const Real d0 = 0.5f * (craterCoarseHeight(map, i, j) + craterCoarseHeight(map, i + 1, j + 1));
+			const Real d1 = 0.5f * (craterCoarseHeight(map, i + 1, j) + craterCoarseHeight(map, i, j + 1));
+			h = d0 > d1 ? d0 : d1;
+		}
+		if (TheGlobalData != nullptr && TheGlobalData->isModernTerrainMesh() && (hx || hy))
+		{
+			const Real border = (Real)map.getBorderSizeInline();
+			const Real hs = TerrainRefine::smoothHeight(&map, a * 0.5f + border, b * 0.5f + border);
+			h = hs > h ? hs : h;
+		}
+		return h + 0.15f;
+	}
+
+	/// GeneralsX @bugfix dhaap 28/12/2026 how far a burn mark has to be lifted at a map vertex: the marks lie on the coarse grid, and between its
+	/// vertices the ModernTerrainMesh surface came through them as bright unburnt patches. Kept per vertex: every new mark
+	/// writes all of them again.
+	Real scorchLift(WorldHeightMap &map, Int i, Int j)
+	{
+		if (GraphicsMaster::isClassic() || TheGlobalData == nullptr || !TheGlobalData->isModernTerrainMesh())
+			return 0.0f;
+		const Int w = map.getXExtent(), h = map.getYExtent(), b = map.getBorderSizeInline();
+		if (s_liftMap != map.getDataPtr() || s_lift.size() != (size_t)w * h)
+		{
+			s_liftMap = map.getDataPtr();
+			s_lift.assign((size_t)w * h, -1.0f);
+		}
+		const Int x = i + b, y = j + b;
+		if (x < 0 || y < 0 || x >= w || y >= h)
+			return 0.0f;
+		float &lift = s_lift[(size_t)y * w + x];
+		if (lift < 0.0f)
+		{
+			lift = 0.0f;
+			for (Int dj = -1; dj <= 1; ++dj)
+				for (Int di = -1; di <= 1; ++di)
+				{
+					if (di == 0 && dj == 0)
+						continue;
+					const Real across = 0.5f * (craterCoarseHeight(map, i, j) + craterCoarseHeight(map, i + di, j + dj));
+					Real flat = across;	// the mark at that point; the cell may be split along either diagonal
+					if (di != 0 && dj != 0)
+						flat = std::min(across, 0.5f * (craterCoarseHeight(map, i + di, j) + craterCoarseHeight(map, i, j + dj)));
+					lift = std::max(lift, (float)(craterSurfaceHeight(map, 2 * i + di, 2 * j + dj) - flat));
+				}
+		}
+		return lift;
+	}
+}
+
 static Real getMapHeight(WorldHeightMap& map, Int x, Int y)
 {
 	x += map.getBorderSizeInline();
@@ -444,7 +528,7 @@ W3DScorch::WriteScorchResult W3DScorch::writeScorchToBuffer(const TScorch& scorc
 		for (i = minX; i < maxX; i++)
 		{
 			curVb->diffuse = diffuse;
-			Real theZ = amtToFloat + getMapHeight(map, i, j);
+			Real theZ = amtToFloat + getMapHeight(map, i, j) + scorchLift(map, i, j);
 			// The scorchmarks are spaced out by 1.5 in the texture.
 			Real uOffset = (type % SCORCH_PER_ROW) * 1.5f;
 			Real vOffset = (type / SCORCH_PER_ROW) * 1.5f;
@@ -871,48 +955,6 @@ Bool W3DScorch::drawCratersSM3()
 	DX8Wrapper::Set_Texture(0, nullptr);
 	ShaderClass::Invalidate();	// blend / fog states are re-applied by the next Set_Shader
 	return TRUE;
-}
-
-// GeneralsX @bugfix dhaap 12/12/2026 ModernCraters: the crater grid has half-cell spacing and lies on the higher of the
-// coarse surface and the ModernTerrainMesh Catmull-Rom surface (+ a small lift). On the coarse cell grid alone the refined
-// terrain (up to ~1-3 units above it on curved ground) hid whole cells of the crater from the depth test: hard-edged
-// unshaded patches inside the crater.
-namespace
-{
-	Real craterCoarseHeight(WorldHeightMap &map, Int i, Int j)
-	{
-		const Int b = map.getBorderSizeInline();
-		i = i < -b ? -b : (i > map.getXExtent() - b - 1 ? map.getXExtent() - b - 1 : i);
-		j = j < -b ? -b : (j > map.getYExtent() - b - 1 ? map.getYExtent() - b - 1 : j);
-		return map.getDataPtr()[(i + b) + (j + b) * map.getXExtent()] * MAP_HEIGHT_SCALE;
-	}
-	/// surface height at half-cell grid point (a, b) = (2 i, 2 j) + {0, 1}: never below either triangle of the coarse cell
-	/// nor below the refined surface
-	Real craterSurfaceHeight(WorldHeightMap &map, Int a, Int b)
-	{
-		const Int i = a >> 1, j = b >> 1;	// arithmetic shift: floor for negative border indices
-		const Bool hx = (a & 1) != 0, hy = (b & 1) != 0;
-		Real h;
-		if (!hx && !hy)
-			h = craterCoarseHeight(map, i, j);
-		else if (hx && !hy)
-			h = 0.5f * (craterCoarseHeight(map, i, j) + craterCoarseHeight(map, i + 1, j));
-		else if (!hx && hy)
-			h = 0.5f * (craterCoarseHeight(map, i, j) + craterCoarseHeight(map, i, j + 1));
-		else
-		{
-			const Real d0 = 0.5f * (craterCoarseHeight(map, i, j) + craterCoarseHeight(map, i + 1, j + 1));
-			const Real d1 = 0.5f * (craterCoarseHeight(map, i + 1, j) + craterCoarseHeight(map, i, j + 1));
-			h = d0 > d1 ? d0 : d1;
-		}
-		if (TheGlobalData != nullptr && TheGlobalData->isModernTerrainMesh() && (hx || hy))
-		{
-			const Real border = (Real)map.getBorderSizeInline();
-			const Real hs = TerrainRefine::smoothHeight(&map, a * 0.5f + border, b * 0.5f + border);
-			h = hs > h ? hs : h;
-		}
-		return h + 0.15f;
-	}
 }
 
 void W3DScorch::updateCraters(WorldHeightMap &map, Bool sm3)

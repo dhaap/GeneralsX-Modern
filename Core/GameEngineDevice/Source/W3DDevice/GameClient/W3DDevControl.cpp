@@ -23,6 +23,7 @@
 
 #include "W3DDevice/GameClient/W3DVoxelDestruction.h"	// GeneralsX @feature dhaap 27/12/2026 ModernVoxelDestruction
 #include "GameClient/Shell.h"
+#include "Common/GameState.h"
 #include "Common/GraphicsMaster.h"	// GeneralsX @feature dhaap 24/12/2026 GraphicsMaster
 #include "GameClient/GadgetComboBox.h"	// GeneralsX @feature dhaap 17/12/2026 weather command
 #include "GameClient/GameWindowManager.h"
@@ -852,6 +853,20 @@ bool execute(const DevCmd &c)
 	{
 		const bool ok = c.args.size() > 3 && W3DDisplay_DevPowerSpawned(c.args[1].c_str(), (Real)atof(c.args[2].c_str()), (Real)atof(c.args[3].c_str()));
 		ack(c.id, ok ? "ok" : "error: usage power <SpecialPower> fx fy (needs a spawned object that has it)");
+		return true;
+	}
+	// GeneralsX @feature dhaap 28/12/2026 savegame <file.sav>: only into a worker slot's own save folder, never the player's
+	if (op == "savegame")
+	{
+		const bool ok = c.args.size() > 1 && getenv("GX_SAVE_DIR") != nullptr && TheGameState != nullptr &&
+			TheGameState->saveGame(AsciiString(c.args[1].c_str()), UnicodeString(L"dev"), SAVE_FILE_TYPE_NORMAL).saveCode == SC_OK;
+		ack(c.id, ok ? "ok" : "error: usage savegame <file.sav> (needs GX_SAVE_DIR, i.e. a worker slot)");
+		return true;
+	}
+	if (op == "steer")
+	{
+		const bool ok = c.args.size() > 2 && W3DDisplay_DevSteerSpawned((Real)atof(c.args[1].c_str()), (Real)atof(c.args[2].c_str()));
+		ack(c.id, ok ? "ok" : "error: usage steer fx fy (needs a running strike from power)");
 		return true;
 	}
 	if (op == "move")

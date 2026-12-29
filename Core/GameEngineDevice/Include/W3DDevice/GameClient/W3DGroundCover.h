@@ -43,6 +43,8 @@ public:
 	static void draw(CameraClass &camera, BaseHeightMapRenderObjClass &terrain);
 	/// map unload: drop the placement (rebuilt for the next map on first draw)
 	static void reset();
+	/// GeneralsX @feature dhaap 28/12/2026 the cover inside this circle is burnt off for the rest of the match (nuclear and fuel-air blasts)
+	static void burnOff(Real x, Real y, Real radius);
 	/// device reset / shutdown: dynamic and static vertex buffers
 	static void releaseResources();
 };

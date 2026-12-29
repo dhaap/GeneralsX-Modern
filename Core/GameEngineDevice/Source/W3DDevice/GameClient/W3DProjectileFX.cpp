@@ -49,6 +49,7 @@
 #include "Common/Player.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "W3DDevice/GameClient/W3DNukeFX.h"
+#include "W3DDevice/GameClient/W3DParticleCannonFX.h"
 #include "W3DDevice/GameClient/W3DFireLights.h"
 #include "W3DDevice/GameClient/W3DDustTrails.h"
 #include "GameLogic/TerrainLogic.h"
@@ -2477,6 +2478,7 @@ void W3DProjectileFX::beginWarmPass(RTS3DScene *scene)
 		GameClient::s_fireballHook(&at, 1.35f);
 	if (GameClient::s_shellBurstHook != nullptr)
 		GameClient::s_shellBurstHook(&at, 0.0f);
+	W3DParticleCannonFX::warm();	// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon
 	W3DNukeFX::warm();	// GeneralsX @perf dhaap 27/12/2026 nuclear and fuel-air sprites (glow-only flash, ground-hugging shadow)
 	if (TheTerrainRenderObject != nullptr)
 	{
@@ -2497,6 +2499,7 @@ void W3DProjectileFX::beginWarmPass(RTS3DScene *scene)
 
 void W3DProjectileFX::endWarmPass()
 {
+	W3DParticleCannonFX::endWarm();	// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon
 	if (s_warmLight != nullptr && s_warmScene != nullptr)
 		s_warmScene->removeDynamicLight(s_warmLight);	// not back to the pool: whoever takes it next would get a fading blast light
 	s_warmScene = nullptr;

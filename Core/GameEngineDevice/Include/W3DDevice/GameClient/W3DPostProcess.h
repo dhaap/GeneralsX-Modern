@@ -60,6 +60,7 @@ public:
 	bool endSceneAndApply();
 
 	bool isPostProcessActive() const { return m_isSceneActive; }
+	void renderParticleCannonInScene(bool beams);	// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon: under the particles (ground, light) / over them (beams)
 	void renderAtmosphereInScene();	// GeneralsX @bugfix dhaap 26/12/2026 haze under the particles (RTS3DScene::Flush)
 
 	// GeneralsX @feature dhaap 30/11/2026 ModernAO inside the scene: called by RTS3DScene::Flush right after the camera depth
@@ -255,6 +256,14 @@ private:
 	bool wantWeathering() const;
 	void renderWeathering(IDirect3DSurface8 *sceneTarget, IDirect3DSurface8 *sceneDepth);
 	DWORD m_psWeathering = 0;
+	// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon (W3DParticleCannonFX.cpp)
+	bool wantParticleCannon(bool beams) const;
+	void drawParticleCannonGround();
+	void drawParticleCannonBeams();
+	void drawCannonQuad(DWORD pixelShader, float x0, float y0, float x1, float y1, DWORD writeMask);
+	DWORD m_psCannonGround = 0;
+	DWORD m_psCannonBeam = 0;
+	DWORD m_psCannonArc = 0;
 	DWORD m_psWeatherSand = 0;
 	DWORD m_psWeatherFlakes = 0;	// GeneralsX @feature dhaap 26/12/2026 falling snow
 	DWORD m_psWeatherWet = 0;

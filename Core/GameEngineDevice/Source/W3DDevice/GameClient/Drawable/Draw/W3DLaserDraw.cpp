@@ -45,6 +45,7 @@
 #include "W3DDevice/GameClient/Module/W3DLaserDraw.h"
 #include "W3DDevice/GameClient/W3DDisplay.h"
 #include "W3DDevice/GameClient/W3DScene.h"
+#include "W3DDevice/GameClient/W3DParticleCannonFX.h"
 #include "WW3D2/rinfo.h"
 #include "WW3D2/camera.h"
 #include "WW3D2/segline.h"
@@ -213,12 +214,14 @@ W3DLaserDraw::W3DLaserDraw( Thing *thing, const ModuleData* moduleData ) :
 
 	}
 
+	W3DParticleCannonFX::addLaser(this);	// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon
 }
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 W3DLaserDraw::~W3DLaserDraw()
 {
+	W3DParticleCannonFX::removeLaser(this);	// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon
 	const W3DLaserDrawModuleData *data = getW3DLaserDrawModuleData();
 
 	for( UnsignedInt i = 0; i < data->m_numBeams * data->m_segments; i++ )
@@ -239,6 +242,24 @@ W3DLaserDraw::~W3DLaserDraw()
 }
 
 //-------------------------------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------
+// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon
+void W3DLaserDraw::setLinesHidden(Bool hidden)
+{
+	if (hidden == m_linesHidden || m_line3D == nullptr)
+		return;
+	m_linesHidden = hidden;
+	const W3DLaserDrawModuleData *data = getW3DLaserDrawModuleData();
+	for (UnsignedInt i = 0; i < data->m_numBeams * data->m_segments; ++i)
+		if (m_line3D[i] != nullptr)
+			m_line3D[i]->Set_Hidden(hidden);
+}
+
+Color W3DLaserDraw::getOuterColour() const
+{
+	return getW3DLaserDrawModuleData()->m_outerColor;
+}
+
 //-------------------------------------------------------------------------------------------------
 Real W3DLaserDraw::getLaserTemplateWidth() const
 {

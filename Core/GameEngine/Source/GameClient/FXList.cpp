@@ -779,6 +779,8 @@ protected:
 					// the original game: hidden while the classic view is on
 					if (strncmp(m_name.str(), "Reforged", 8) == 0)
 						GraphicsMaster::markModernOnly((UnsignedInt)sys->getSystemID());
+					if (GraphicsMaster::isStockCannonSystem(m_name.str()))	// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon
+						GraphicsMaster::markStockOnly((UnsignedInt)sys->getSystemID());
 					Coord3D newPos;
 					Real radius = m_radius.getValue();
 					Real angle = GameClientRandomValueReal( 0.0f, 2.0f * PI );

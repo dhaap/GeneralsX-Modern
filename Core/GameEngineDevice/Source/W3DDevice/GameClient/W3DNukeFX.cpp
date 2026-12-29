@@ -50,6 +50,7 @@
 #include "W3DDevice/GameClient/W3DDisplay.h"
 #include "W3DDevice/GameClient/BaseHeightMap.h"
 #include "W3DDevice/GameClient/W3DDustTrails.h"
+#include "W3DDevice/GameClient/W3DGroundCover.h"
 #include "W3DDevice/GameClient/W3DScorch.h"
 #include "WW3D2/camera.h"
 #include "WW3D2/texture.h"
@@ -69,7 +70,6 @@ namespace
 		ROLE_ASH,		///< flakes sinking out of the cloud
 		ROLE_FIRE,		///< the fireball, later the glow inside the cap
 		ROLE_STEMFIRE,	///< burning gas following the ball up
-		ROLE_EMBER,		///< small fires left around the crater
 		ROLE_FLASH,		///< the first frames
 		ROLE_COUNT
 	};
@@ -85,7 +85,6 @@ namespace
 		FA_SMOKE,		///< the black-brown smoke of the burnt fuel
 		FA_FIRE,		///< the fireball, then the glow inside the smoke
 		FA_SMOULDER,	///< smoke of the fires left on the ground
-		FA_EMBER,		///< those fires
 		FA_SPARK,		///< burning fragments (free flight)
 		FA_FLASH,		///< the first frames
 		FA_COUNT
@@ -107,6 +106,7 @@ namespace
 		Int spawned;			///< spawn steps done
 		Int lights;
 		Bool ashDone;
+		Bool burnt;				///< (nuclear) the ground is
 		Int kind;				///< 0 = nuclear, 1 = fuel-air bomb
 		ParticleSystemID sys[ROLE_COUNT];
 	};
@@ -182,8 +182,37 @@ namespace
 		return mix(0.42f, 1.0f, s_day) * (mix(0.52f, 0.36f, s_day) * (0.7f + 0.3f * nz) + mix(0.80f, 1.15f, s_day) * clamp01(0.15f + 0.85f * sun) * lit);
 	}
 
-	const Int NESTS = 13;	///< places around the crater that burn, no two alike
+	// GeneralsX @bugfix dhaap 28/12/2026 (user report: burning lumps left after a nuke) there were small sprites of the big fireball
+	// standing around the crater: loose jagged lumps that went out as brown clods. The blast blows open flames out: what
+	// is left is burnt ground that smoulders in a few places.
+	const Int FIRES = 7;	///< places around the crater that smoulder, no two alike
 	Real nest(const Nuke &n, Int q, Int i) { return rnd((UnsignedInt)(n.seed * 100000.0f) + (UnsignedInt)q * 131u, 40 + i); }
+
+	/// a smouldering place: from n.at for k = 1, when it starts and when it dies (scaled frames)
+	struct Smoulder { Real x, y, from, to; };
+	Smoulder smoulder(const Nuke &n, Int q)
+	{
+		Smoulder f;
+		const Real ang = 6.2832f * ((Real)q + 0.8f * nest(n, q, 0)) / (Real)FIRES;
+		const Real rad = n.kind == 1 ? 18.0f + 80.0f * nest(n, q, 1) : 34.0f + 80.0f * nest(n, q, 1);
+		f.x = cosf(ang) * rad; f.y = sinf(ang) * rad;
+		f.from = (n.kind == 1 ? 10.0f : 14.0f) + 30.0f * nest(n, q, 2);
+		f.to = f.from + (n.kind == 1 ? 170.0f : 230.0f) + 330.0f * nest(n, q, 5);
+		return f;
+	}
+
+	/// the place a puff of ground smoke comes from: one that smouldered when the puff was born; FALSE = none
+	Bool smokingPlace(const Nuke &n, Real u, Real born, Smoulder &f)
+	{
+		const Int first = std::min(FIRES - 1, (Int)(u * (Real)FIRES));
+		for (Int i = 0; i < FIRES; ++i)
+		{
+			f = smoulder(n, (first + i) % FIRES);
+			if (born >= f.from && born <= f.to)
+				return TRUE;
+		}
+		return FALSE;
+	}
 
 	struct Pose { Coord3D pos; Real size; Real r, g, b; };
 
@@ -331,33 +360,12 @@ namespace
 				o.r = n.dust[0] * shade + 0.42f * lit; o.g = n.dust[1] * 0.93f * shade + 0.25f * lit; o.b = n.dust[2] * 0.84f * shade + 0.09f * lit;
 				break;
 			}
-			case FA_EMBER:
-			{
-				const Int q = (Int)(u1 * (Real)NESTS);
-				const Real wide = nest(n, q, 4), hot = nest(n, q, 3);
-				const Real ang = 6.2832f * nest(n, q, 0) + (u0 - 0.5f) * 0.5f * (1.0f + wide);
-				const Real rad = 12.0f + 100.0f * powf(nest(n, q, 1), 0.8f) + (u2 - 0.5f) * 16.0f * (0.4f + nest(n, q, 2));
-				x = cosf(ang) * rad; y = sinf(ang) * rad;
-				o.size = (3.5f + 22.0f * hot * hot * u3 + 6.0f * u3 * u3 * u3) * (0.85f + 0.15f * sinf(t * 0.4f + 40.0f * u5));
-				z = 0.40f * o.size;
-				onGround = TRUE;
-				glow(0.48f + 0.26f * nest(n, q, 2) + 0.08f * u4, o.r, o.g, o.b);
-				const Real life = 150.0f + 430.0f * nest(n, q, 5) * (0.6f + 0.4f * u4);
-				const Real power = smooth(10.0f, 30.0f, t) * (1.0f - smooth(0.5f * life, life, t)) * (0.85f + 0.15f * sinf(t * 0.9f + 60.0f * u2));
-				o.r *= power; o.g *= power; o.b *= power;
-				if (t < 30.0f)
-					o.r = std::max(o.r, 0.012f);
-				break;
-			}
 			case FA_SMOULDER:
 			{
-				Int q = (Int)(u1 * (Real)NESTS);
-				if (nest(n, q, 3) < 0.35f)
-					q = (q + 3) % NESTS;	// mostly from the bigger fires
-				const Real ang = 6.2832f * nest(n, q, 0) + 0.05f * (u0 - 0.5f);
-				const Real rad = 12.0f + 100.0f * powf(nest(n, q, 1), 0.8f) + 5.0f * (u2 - 0.5f);
-				x = cosf(ang) * rad + n.wx * 0.7f * a * n.ts / k; y = sinf(ang) * rad + n.wy * 0.7f * a * n.ts / k;
-				o.size = 6.0f + 0.15f * a + 6.0f * u3;
+				Smoulder f;
+				const Bool lit = smokingPlace(n, u1, t - a, f);
+				x = f.x + 5.0f * (u0 - 0.5f) + n.wx * 0.7f * a * n.ts / k; y = f.y + 5.0f * (u2 - 0.5f) + n.wy * 0.7f * a * n.ts / k;
+				o.size = lit ? (3.0f + 0.11f * a + 3.0f * u3) * (1.0f - 0.6f * smooth(0.4f, 1.0f, (t - a - f.from) / (f.to - f.from))) : 0.0f;
 				z = 3.0f + 0.30f * a;
 				onGround = TRUE;
 				o.r = (0.15f + 0.08f * u3) * mix(0.5f, 1.0f, s_day); o.g = 0.91f * o.r; o.b = 0.82f * o.r;
@@ -530,30 +538,14 @@ namespace
 				o.r = o.g = o.b = 0.16f + 0.2f * u3;
 				break;
 			}
-			case ROLE_EMBER:
-			{
-				// a few places burn: some wide and long, some hardly at all
-				const Int q = (Int)(u1 * (Real)NESTS);
-				const Real wide = nest(n, q, 4), hot = nest(n, q, 3);
-				ang = 6.2832f * nest(n, q, 0) + (u0 - 0.5f) * 0.55f * (1.0f + wide);
-				rad = 30.0f + 95.0f * nest(n, q, 1) + (u2 - 0.5f) * 20.0f * (0.4f + nest(n, q, 2));
-				o.size = (4.0f + 34.0f * hot * hot * u3 + 8.0f * u3 * u3 * u3) * (0.85f + 0.15f * sinf(t * 0.4f + 40.0f * u5));
-				z = 0.40f * o.size;
-				onGround = TRUE;
-				glow(0.48f + 0.26f * nest(n, q, 2) + 0.08f * u4, o.r, o.g, o.b);
-				const Real life = 200.0f + 650.0f * nest(n, q, 5) * (0.6f + 0.4f * u4);
-				const Real power = smooth(12.0f, 40.0f, t) * (1.0f - smooth(0.5f * life, life, t)) * (0.85f + 0.15f * sinf(t * 0.9f + 60.0f * u2));
-				o.r *= power; o.g *= power; o.b *= power;
-				break;
-			}
 			case ROLE_SMOULDER:
 			{
-				Int q = (Int)(u1 * (Real)NESTS);
-				if (nest(n, q, 3) < 0.35f)
-					q = (q + 3) % NESTS;	// mostly from the bigger fires
-				ang = 6.2832f * nest(n, q, 0) + 0.05f * (u0 - 0.5f);
-				rad = 30.0f + 95.0f * nest(n, q, 1) + 5.0f * (u2 - 0.5f);
-				o.size = 7.0f + 0.16f * a + 6.0f * u3;
+				Smoulder f;
+				const Bool lit = smokingPlace(n, u1, t - a, f);
+				const Real px = f.x + 5.0f * (u0 - 0.5f), py = f.y + 5.0f * (u2 - 0.5f);
+				ang = atan2f(py, px);
+				rad = sqrtf(px * px + py * py);
+				o.size = lit ? (3.0f + 0.11f * a + 3.0f * u3) * (1.0f - 0.6f * smooth(0.4f, 1.0f, (t - a - f.from) / (f.to - f.from))) : 0.0f;
 				z = 3.0f + 0.34f * a;
 				onGround = TRUE;
 				o.r = (0.16f + 0.08f * u3) * mix(0.5f, 1.0f, s_day); o.g = 0.91f * o.r; o.b = 0.82f * o.r;
@@ -632,11 +624,6 @@ namespace
 				sys->setFlipbook(3, 4, 0.08f, 1.0f);
 				life = 235.0f;
 				break;
-			case FA_EMBER:
-				sys->setFlipbook(3, 4, 0.0f, 0.75f);
-				sys->setFlipbookPeriod(36.0f);	// they lick and flicker
-				life = 620.0f;
-				break;
 			case FA_FLASH:
 				sys->setGlowOnly(TRUE);
 				sys->setFlipbook(3, 4, 0.0f, 0.02f);
@@ -673,8 +660,8 @@ namespace
 	{
 		if (n.sys[role] != INVALID_PARTICLE_SYSTEM_ID)
 			return TheParticleSystemManager->findParticleSystem(n.sys[role]);
-		const Bool fire = n.kind == 1 ? (role == FA_FIRE || role == FA_EMBER || role == FA_FLASH || role == FA_SPARK)
-			: (role == ROLE_FIRE || role == ROLE_STEMFIRE || role == ROLE_EMBER || role == ROLE_FLASH);
+		const Bool fire = n.kind == 1 ? (role == FA_FIRE || role == FA_FLASH || role == FA_SPARK)
+			: (role == ROLE_FIRE || role == ROLE_STEMFIRE || role == ROLE_FLASH);
 		const ParticleSystemTemplate *tmpl = fire ? s_fireT : s_smokeT;
 		ParticleSystem *sys = tmpl ? TheParticleSystemManager->createParticleSystem(tmpl, FALSE) : nullptr;
 		if (sys == nullptr)
@@ -739,7 +726,7 @@ namespace
 			case ROLE_STEM:
 				sys->setFlipbook(4, 4, 0.0f, 0.55f);
 				life = STEM_LIFE;
-				key(sys, 0, 0.0f, 0.0f); key(sys, 1, 0.94f, 8.0f * ts); key(sys, 2, 0.94f, 118.0f * ts); key(sys, 3, 0.0f, STEM_LIFE * ts);
+				key(sys, 0, 0.0f, 0.0f); key(sys, 1, 0.30f, 12.0f * ts); key(sys, 2, 0.94f, 44.0f * ts); key(sys, 3, 0.94f, 105.0f * ts); key(sys, 4, 0.0f, STEM_LIFE * ts);	// thin at the foot: no loose balls on the ground
 				break;
 			case ROLE_SURGE:
 				sys->setFlipbook(4, 4, 0.0f, 0.40f);
@@ -779,11 +766,6 @@ namespace
 			case ROLE_STEMFIRE:
 				sys->setFlipbook(3, 4, 0.25f, 0.9f);
 				life = 70.0f;
-				break;
-			case ROLE_EMBER:
-				sys->setFlipbook(3, 4, 0.0f, 0.75f);
-				sys->setFlipbookPeriod(38.0f);	// they lick and flicker
-				life = 1010.0f;
 				break;
 			case ROLE_FLASH:
 				sys->setGlowOnly(TRUE);
@@ -839,6 +821,7 @@ namespace
 		n.stemOwed = n.stemFireOwed = n.smoulderOwed = 0.0f;
 		n.spawned = 0;
 		n.ashDone = FALSE;
+		n.burnt = FALSE;
 		n.kind = kind;
 		for (ParticleSystemID &id : n.sys)
 			id = INVALID_PARTICLE_SYSTEM_ID;
@@ -1013,12 +996,15 @@ namespace
 	{
 		if (TheTerrainRenderObject == nullptr || (s_skip & 16))
 			return;
-		W3DScorch::setBurnOnly(250.0f);	// (the classic view draws the stock mark)
-		TheTerrainRenderObject->addScorch(Vector3(n.at.x, n.at.y, n.at.z), 78.0f * n.k, SCORCH_1);
+		W3DScorch::setBurnOnly(n.kind == 1 ? 250.0f : 0.0f);	// (the classic view draws the stock mark; a nuke's comes from its own list)
+		TheTerrainRenderObject->addScorch(Vector3(n.at.x, n.at.y, n.at.z), (n.kind == 1 ? 78.0f : 105.0f) * n.k, SCORCH_1);
 		W3DScorch::setBurnOnly(0.0f);
-		for (Int i = 0; i < 7; ++i)
+		W3DGroundCover::burnOff(n.at.x, n.at.y, (n.kind == 1 ? 62.0f : 88.0f) * n.k);
+		const Int marks = n.kind == 1 ? 7 : 11;
+		for (Int i = 0; i < marks; ++i)
 		{
-			const Real a = 6.2832f * ((Real)i + nest(n, i, 6)) / 7.0f, d = (38.0f + 46.0f * nest(n, i, 7)) * n.k;
+			const Real a = 6.2832f * ((Real)i + nest(n, i, 6)) / (Real)marks, d = (38.0f + 46.0f * nest(n, i, 7)) * (n.kind == 1 ? 1.0f : 1.4f) * n.k;
+			W3DGroundCover::burnOff(n.at.x + cosf(a) * d, n.at.y + sinf(a) * d, 0.75f * (30.0f + 34.0f * nest(n, i, 8)) * n.k);
 			TheTerrainRenderObject->addScorch(Vector3(n.at.x + cosf(a) * d, n.at.y + sinf(a) * d, n.at.z), (30.0f + 34.0f * nest(n, i, 8)) * n.k, (Scorches)(SCORCH_1 + (i & 3)));
 		}
 		W3DScorch::setBurnOnly(-1.0f);
@@ -1041,7 +1027,7 @@ namespace
 				case 2: emit(n, FA_SMOKE, (Int)(207.0f * am)); break;
 				case 3: throwDebris(n); break;
 				case 4: light(n, FALSE); emit(n, FA_HAZE, (Int)(60.0f * am)); break;
-				default: emit(n, FA_EMBER, (Int)(56.0f * am)); break;
+				default: break;
 			}
 			++n.spawned;
 		}
@@ -1052,7 +1038,7 @@ namespace
 		}
 		if (t > 30.0f && t < 430.0f)
 		{
-			n.smoulderOwed += am * n.ts * 0.30f;
+			n.smoulderOwed += am * n.ts * 0.75f;
 			if (n.smoulderOwed >= 1.0f) { emit(n, FA_SMOULDER, 1); n.smoulderOwed -= 1.0f; }
 		}
 	}
@@ -1075,7 +1061,7 @@ namespace
 			fprintf(stderr, "GX_NUKE frame %u", now - n.start);
 			for (Int i = 0; i < ROLE_COUNT; ++i)
 				fprintf(stderr, " %d", live[i]);
-			fprintf(stderr, " (shadow surge skirt stem cap vapour smoulder ash fire stemfire ember)\n");
+			fprintf(stderr, " (shadow surge skirt stem cap vapour smoulder ash fire stemfire flash)\n");
 		}
 		const Real t = (Real)(now - n.start) / n.ts;
 		const Real am = n.amount;
@@ -1100,14 +1086,13 @@ namespace
 				default:
 					if (n.k > 0.55f)
 						emit(n, ROLE_CONDENSE, (Int)(60.0f * am));
-					emit(n, ROLE_EMBER, (Int)(90.0f * am));
 					break;
 			}
 			++n.spawned;
 		}
-		if (n.kind == 0 && t > 2.0f && t < 800.0f)
+		if (n.kind == 0 && t > 2.0f && t < 330.0f)
 		{
-			n.stemOwed += am * n.ts * (t < 60.0f ? 3.4f : (t < 560.0f ? 2.5f : 1.6f));
+			n.stemOwed += am * n.ts * (t < 60.0f ? 3.4f : 2.5f * (1.0f - 0.6f * smooth(240.0f, 330.0f, t)))	/* the updraft dies with the fire */;
 			const Int c = (Int)n.stemOwed;
 			if (c > 0) { emit(n, ROLE_STEM, c); n.stemOwed -= (Real)c; }
 		}
@@ -1119,7 +1104,7 @@ namespace
 		}
 		if (n.kind == 0 && t > 40.0f && t < 520.0f && n.k > 0.38f)
 		{
-			n.smoulderOwed += am * n.ts * 0.32f;
+			n.smoulderOwed += am * n.ts * 0.75f;
 			if (n.smoulderOwed >= 1.0f) { emit(n, ROLE_SMOULDER, 1); n.smoulderOwed -= 1.0f; }
 		}
 		if (n.kind == 0 && t > 210.0f && !n.ashDone)
@@ -1127,6 +1112,11 @@ namespace
 			n.ashDone = TRUE;
 			if (n.k > 0.55f)
 				emit(n, ROLE_ASH, (Int)(110.0f * am));
+		}
+		if (n.kind == 0 && t > 20.0f && !n.burnt)
+		{
+			n.burnt = TRUE;	// the fireball and its dust hide it
+			burn(n);
 		}
 		if (n.shake >= 0 && now >= n.shakeAt)
 		{
@@ -1170,8 +1160,8 @@ namespace
 				p->m_sizeRate = next.size - here.size + (here.size - p->m_size) * pull;
 				RGBColor c;
 				c.red = clamp01(here.r); c.green = clamp01(here.g); c.blue = clamp01(here.b);
-				if (n.kind == 0 && ((role == ROLE_EMBER && t < 26.0f) || (role == ROLE_STEMFIRE && age < 2)))
-					c.red = std::max(c.red, 0.012f);	// not lit yet, and not burnt out either
+				if (n.kind == 0 && role == ROLE_STEMFIRE && age < 2)
+					c.red = std::max(c.red, 0.012f);	// not burnt out
 				p->setColor(&c);
 			}
 		}

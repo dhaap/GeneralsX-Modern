@@ -21,6 +21,7 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include "W3DDevice/GameClient/W3DNukeFX.h"
+#include "W3DDevice/GameClient/W3DParticleCannonFX.h"
 #include "W3DDevice/GameClient/W3DPostProcess.h"
 #include "W3DDevice/GameClient/W3DWeather.h"	// GeneralsX @feature dhaap 10/12/2026 ModernWeather
 #include "W3DDevice/GameClient/W3DLightCones.h"	// GeneralsX @feature dhaap 11/12/2026 ModernLightCones
@@ -260,12 +261,16 @@ W3DPostProcess::~W3DPostProcess()
 		if (m_psWeatherFlakes) pDev->DeletePixelShader(m_psWeatherFlakes);
 		if (m_psWeatherSnow) pDev->DeletePixelShader(m_psWeatherSnow);
 		if (m_psGroundBlend) pDev->DeletePixelShader(m_psGroundBlend);	// GeneralsX @feature dhaap 10/12/2026 ModernGroundBlend
+		if (m_psCannonGround) pDev->DeletePixelShader(m_psCannonGround);	// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon
+		if (m_psCannonBeam) pDev->DeletePixelShader(m_psCannonBeam);
+		if (m_psCannonArc) pDev->DeletePixelShader(m_psCannonArc);
 		if (m_psWeathering) pDev->DeletePixelShader(m_psWeathering);	// GeneralsX @feature dhaap 10/12/2026 ModernWeathering
 	}
 	m_psEnvSky = m_psEnvPrefilter = m_psEnvDebug = m_psMetalSSR = 0;
 	m_psWeatherWet = m_psWeatherRain = m_psWeatherSand = m_psWeatherFlakes = m_psWeatherSnow = 0;
 	m_psLightCones = 0;	// GeneralsX @feature dhaap 11/12/2026 ModernLightCones	// GeneralsX @feature dhaap 10/12/2026 ModernWeather
 	m_psGroundBlend = 0;	// GeneralsX @feature dhaap 10/12/2026 ModernGroundBlend
+	m_psCannonGround = m_psCannonBeam = m_psCannonArc = 0;	// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon
 	m_psWeathering = 0;	// GeneralsX @feature dhaap 10/12/2026 ModernWeathering
 	m_psGBufDebug = 0;
 	m_psBloomPrefilterHDR = m_psExposureLum = m_psExposureReduce = m_psExposureAdapt = m_psColorGradeHDR = 0;
@@ -442,6 +447,9 @@ bool W3DPostProcess::initShaders()
 			// GeneralsX @feature dhaap 10/12/2026 ModernGroundBlend (optional)
 			if (FAILED(pDev->CreatePixelShader(GXDevShaders::Resolve(W3DShaderBytecode::GroundBlendPS), &m_psGroundBlend))) m_psGroundBlend = 0;
 			if (FAILED(pDev->CreatePixelShader(GXDevShaders::Resolve(W3DShaderBytecode::WeatheringPS), &m_psWeathering))) m_psWeathering = 0;	// GeneralsX @feature dhaap 10/12/2026 ModernWeathering (optional)
+			if (FAILED(pDev->CreatePixelShader(GXDevShaders::Resolve(W3DShaderBytecode::CannonGroundPS), &m_psCannonGround))) m_psCannonGround = 0;	// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon
+			if (FAILED(pDev->CreatePixelShader(GXDevShaders::Resolve(W3DShaderBytecode::CannonBeamPS), &m_psCannonBeam))) m_psCannonBeam = 0;
+			if (FAILED(pDev->CreatePixelShader(GXDevShaders::Resolve(W3DShaderBytecode::CannonArcPS), &m_psCannonArc))) m_psCannonArc = 0;
 			// GeneralsX @feature dhaap 07/12/2026 ModernTAA (optional: both or none)
 			if (FAILED(pDev->CreatePixelShader(GXDevShaders::Resolve(W3DShaderBytecode::TAAPS), &m_psTAA))) m_psTAA = 0;
 			if (FAILED(pDev->CreatePixelShader(GXDevShaders::Resolve(W3DShaderBytecode::TAAOutPS), &m_psTAAOut))) m_psTAAOut = 0;
@@ -1300,7 +1308,7 @@ void W3DPostProcess::renderColorGradeSM3(IDirect3DTexture8 *src)
 		ShaderProgramClass::Get_Tonemap_Grade(params[2], params[1], soft[1], soft[2]);
 		soft[0] = 1.0f;
 	}
-	params[2] *= powf(2.0f, W3DNukeFX::flashEV());	// GeneralsX @feature dhaap 25/12/2026 ModernNuke
+	params[2] *= powf(2.0f, W3DNukeFX::flashEV() + W3DParticleCannonFX::flashEV());	// GeneralsX @feature dhaap 25/12/2026 ModernNuke
 	float lift[4]   = { 0.008f, 0.010f, 0.020f, 0.0f };
 	float gain[4]   = { 1.020f, 1.000f, 0.970f, 0.0f };
 	// GeneralsX @feature dhaap 30/11/2026 ModernTerrainVariation: less global saturation (the ground was mustard) and a
@@ -2313,6 +2321,66 @@ void W3DPostProcess::renderAtmosphereInScene()
 	reseedSceneGlobalRenderStates(pDev);
 }
 
+// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon: the particle cannon passes (W3DParticleCannonFX.cpp) draw into the scene target
+void W3DPostProcess::renderParticleCannonInScene(bool beams)
+{
+	if (!m_isSceneActive || ShaderClass::Is_Backface_Culling_Inverted() || !wantParticleCannon(beams))
+		return;
+	LPDIRECT3DDEVICE8 pDev = DX8Wrapper::_Get_D3D_Device8();
+	IDirect3DSurface8 *target = nullptr;
+	if (FAILED(pDev->GetRenderTarget(&target)) || !target)
+		return;
+	D3DSURFACE_DESC desc;
+	if (FAILED(target->GetDesc(&desc)) || (int)desc.Width != m_sceneWidth || (int)desc.Height != m_sceneHeight)
+	{
+		target->Release();
+		return;
+	}
+	GXBridge::Set_SRGB_Mask(0);
+	IDirect3DSurface8 *depth = nullptr;
+	if (FAILED(pDev->GetDepthStencilSurface(&depth)))
+		depth = nullptr;
+	D3DVIEWPORT8 savedVp;
+	pDev->GetViewport(&savedVp);
+	static const D3DRENDERSTATETYPE s_states[] = {
+		D3DRS_ZENABLE, D3DRS_ZWRITEENABLE, D3DRS_LIGHTING, D3DRS_ALPHABLENDENABLE, D3DRS_ALPHATESTENABLE, D3DRS_CULLMODE,
+		D3DRS_FOGENABLE, D3DRS_STENCILENABLE, D3DRS_COLORWRITEENABLE, D3DRS_SRCBLEND, D3DRS_DESTBLEND };
+	const int numStates = (int)(sizeof(s_states) / sizeof(s_states[0]));
+	DWORD saved[sizeof(s_states) / sizeof(s_states[0])];
+	for (int i = 0; i < numStates; ++i)
+	{
+		saved[i] = 0;
+		pDev->GetRenderState(s_states[i], &saved[i]);
+	}
+	// the targets stay bound (no new render pass); full viewport, as the camera depth is read by the shaders
+	D3DVIEWPORT8 full = savedVp;
+	full.X = full.Y = 0;
+	full.Width = m_sceneWidth;
+	full.Height = m_sceneHeight;
+	pDev->SetViewport(&full);
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_ZENABLE, FALSE);
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_ZWRITEENABLE, FALSE);
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_LIGHTING, FALSE);
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_ALPHABLENDENABLE, TRUE);
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_ALPHATESTENABLE, FALSE);
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_CULLMODE, D3DCULL_NONE);
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_FOGENABLE, FALSE);
+	DX8Wrapper::Set_DX8_Render_State(D3DRS_STENCILENABLE, FALSE);
+	if (beams)
+		drawParticleCannonBeams();
+	else
+		drawParticleCannonGround();
+	pDev->SetPixelShader(0);
+	pDev->SetVertexShader(0);
+	pDev->SetViewport(&savedVp);
+	for (int i = 0; i < numStates; ++i)
+		pDev->SetRenderState(s_states[i], saved[i]);
+	target->Release();
+	if (depth) depth->Release();
+	DX8Wrapper::Invalidate_Cached_Render_States();
+	reseedSceneGlobalRenderStates(pDev);
+}
+
 // GeneralsX @feature dhaap 08/12/2026 ModernHeightFog: low-ground reference of the loaded map from its heightmap (computed
 // once per map): 10th height percentile + 35% of the way to the median, so river beds, shores and lowlands sit in the fog
 // layer and hills / plateaus rise above it. Scale height from the same spread (flat maps: a thin layer).
@@ -3259,7 +3327,7 @@ void W3DPostProcess::renderColorGradeHDR(IDirect3DTexture8 *src)
 	}
 	float nightP[4], nightTint[4];
 	W3DTimeOfDay::grade(lift, gain, nightP, nightTint);	// GeneralsX @feature dhaap 08/12/2026 ModernTimeOfDay: dusk warmth, night look (c7 / c8)
-	const float flash = powf(2.0f, W3DNukeFX::flashEV());	// GeneralsX @feature dhaap 25/12/2026 ModernNuke: the flash overexposes the picture
+	const float flash = powf(2.0f, W3DNukeFX::flashEV() + W3DParticleCannonFX::flashEV());	// GeneralsX @feature dhaap 25/12/2026 ModernNuke: the flash overexposes the picture
 	const float tone[4] = { tune.exposure * flash * colour.exposure, tune.white / flash, tune.toe * (colour.toe / 0.72f), tune.hueKeep };	// (white / flash: the curve stays normalised to the usual white point)
 	const float autoP[4] = { m_expValid ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f };
 	float bloomP[4] = { 0.0f, 0.0f, 0.0f, 0.0f };

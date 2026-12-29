@@ -83,6 +83,10 @@ public:
 	virtual void reactToTransformChange(const Matrix3D* oldMtx, const Coord3D* oldPos, Real oldAngle) override { }
 	virtual void reactToGeometryChange() override { }
 	virtual Bool isLaser() const override { return true; }
+	// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon: W3DParticleCannonFX draws the orbital beams itself
+	void setLinesHidden(Bool hidden);
+	Color getOuterColour() const;
+	Drawable *getOrbitalDrawable() { return getDrawable(); }
 	virtual Real getLaserTemplateWidth() const override;
 
 	virtual LaserDrawInterface* getLaserDrawInterface() override { return this; }
@@ -94,5 +98,6 @@ protected:
 	TextureClass *m_texture;
 	Real m_textureAspectRatio;			///< aspect ratio of texture
 	Bool m_selfDirty;								// not saved
+	Bool m_linesHidden = FALSE;				// not saved
 
 };

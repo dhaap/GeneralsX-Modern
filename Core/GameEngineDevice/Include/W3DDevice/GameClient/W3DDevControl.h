@@ -44,6 +44,7 @@ Bool W3DDisplay_DevSpawn(const char *name, Int playerIndex, Int count = 1, Real 
 // GeneralsX @feature dhaap 10/12/2026 dev aid: move the last spawned object to map fractions fx, fy (wake checks)
 Bool W3DDisplay_DevPromoteSpawned(Int level);	// GeneralsX @bugfix dhaap 25/12/2026 heroic red checks
 Bool W3DDisplay_DevPowerSpawned(const char *power, Real fx, Real fy);	///< GeneralsX @feature dhaap 26/12/2026 dev: special power of the last spawned object, ready or not
+Bool W3DDisplay_DevSteerSpawned(Real fx, Real fy);	///< GeneralsX @feature dhaap 28/12/2026 dev: drives the running strike of the last spawned object
 Bool W3DDisplay_DevMoveSpawned(Real fx, Real fy);
 Bool W3DDisplay_DevHurtSpawned(Real fraction, Bool flame);	// GeneralsX @feature dhaap 22/12/2026 ModernBuildingDamage checks
 Bool W3DDisplay_DevHitSpawned(Int weaponClass, const Real *at = nullptr);

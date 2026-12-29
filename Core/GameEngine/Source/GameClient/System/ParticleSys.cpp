@@ -1522,6 +1522,14 @@ ParticleSystem::ParticleSystem( const ParticleSystemTemplate *sysTemplate,
 		}
 	}
 
+	// GeneralsX @tweak dhaap 28/12/2026 ModernNuke: the glow of a radiation field was a bright orange sheet, like lava
+	if (TheGlobalData && GraphicsMaster::userModern(TheGlobalData->m_modernNuke) && m_particleAlignment == PARTICLE_ALIGNMENT_XYPLANAR
+		&& (sysTemplate->getName().startsWithNoCase("RadiationField") || sysTemplate->getName().startsWithNoCase("NukeRadiation")))
+	{
+		m_drapedGlow = TRUE;
+		m_flameGain = 0.035f;
+	}
+
 	// GeneralsX @feature dhaap 28/12/2026 ModernParticleVariation: soft media only (the same test as the blast waves): a tank
 	// volley or a row of burning buildings is not the same puff stamped several times. From the id: no random numbers drawn.
 	m_varSize = m_varLife = 1.0f;

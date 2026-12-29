@@ -184,6 +184,7 @@ GlobalData* GlobalData::m_theOriginal = nullptr;
 	{ "ModernFireballs",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernFireballs ) }, // GeneralsX @feature dhaap 24/12/2026 ModernFireballs
 	{ "ModernEffekseer",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernEffekseer ) }, // GeneralsX @feature dhaap 27/12/2026 ModernEffekseer
 	{ "ModernNuke",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernNuke ) }, // GeneralsX @feature dhaap 25/12/2026 ModernNuke: nuclear detonations with a rolling mushroom cloud (W3DNukeFX)
+	{ "ModernParticleCannon",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernParticleCannon ) }, // GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon: orbital beam, molten furrow and light of the particle cannon (W3DParticleCannonFX)
 	{ "ModernCookOff",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernCookOff ) }, // GeneralsX @feature dhaap 27/12/2026 ModernCookOff
 	{ "ModernMotionBlur",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernMotionBlur ) }, // GeneralsX @feature dhaap 27/12/2026 ModernMotionBlur
 	{ "ModernHUD",	INI::parseBool,				nullptr,			offsetof( GlobalData, m_modernHUD ) }, // GeneralsX @feature dhaap 25/12/2026 ModernHUD: nuclear detonations with a rolling mushroom cloud (W3DNukeFX)
@@ -861,6 +862,7 @@ GlobalData::GlobalData()
 	m_modernFireballs = FALSE; // GeneralsX @feature dhaap 24/12/2026 ModernFireballs default off
 	m_modernEffekseer = FALSE; // GeneralsX @feature dhaap 27/12/2026 ModernEffekseer default off
 	m_modernNuke = FALSE; // GeneralsX @feature dhaap 25/12/2026 ModernNuke: nuclear detonations with a rolling mushroom cloud (W3DNukeFX)
+	m_modernParticleCannon = FALSE; // GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon: orbital beam, molten furrow and light of the particle cannon (W3DParticleCannonFX)
 	m_modernCookOff = TRUE; // GeneralsX @feature dhaap 27/12/2026 ModernCookOff default on
 	m_modernMotionBlur = FALSE; // GeneralsX @feature dhaap 27/12/2026 ModernMotionBlur default off
 	m_modernHUD = FALSE; // GeneralsX @feature dhaap 25/12/2026 ModernHUD: nuclear detonations with a rolling mushroom cloud (W3DNukeFX)
@@ -1583,6 +1585,7 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 	TheWritableGlobalData->m_modernFireballs = optionPref.getModernFireballs(TheWritableGlobalData->m_modernFireballs); // GeneralsX @feature dhaap 24/12/2026 ModernFireballs
 	TheWritableGlobalData->m_modernEffekseer = optionPref.getModernEffekseer(TheWritableGlobalData->m_modernEffekseer); // GeneralsX @feature dhaap 27/12/2026 ModernEffekseer
 	TheWritableGlobalData->m_modernNuke = optionPref.getModernNuke(TheWritableGlobalData->m_modernNuke); // GeneralsX @feature dhaap 25/12/2026 ModernNuke: nuclear detonations with a rolling mushroom cloud (W3DNukeFX)
+	TheWritableGlobalData->m_modernParticleCannon = optionPref.getModernParticleCannon(TheWritableGlobalData->m_modernParticleCannon); // GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon: orbital beam, molten furrow and light of the particle cannon (W3DParticleCannonFX)
 	TheWritableGlobalData->m_modernCookOff = optionPref.getModernCookOff(TheWritableGlobalData->m_modernCookOff); // GeneralsX @feature dhaap 27/12/2026 ModernCookOff
 	TheWritableGlobalData->m_modernMotionBlur = optionPref.getModernMotionBlur(TheWritableGlobalData->m_modernMotionBlur); // GeneralsX @feature dhaap 27/12/2026 ModernMotionBlur
 	TheWritableGlobalData->m_modernHUD = optionPref.getModernHUD(TheWritableGlobalData->m_modernHUD); // GeneralsX @feature dhaap 25/12/2026 ModernHUD: nuclear detonations with a rolling mushroom cloud (W3DNukeFX)

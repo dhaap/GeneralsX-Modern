@@ -51,7 +51,12 @@ public:
 	/// A particle system that only exists in the modern look (collapse dust, hit chunks ...): simulated in both views,
 	/// drawn only in the modern one. The list is dropped with the match (resetMatch).
 	static void markModernOnly(UnsignedInt particleSystemID);
-	static Bool hidesSystem(UnsignedInt particleSystemID) { return s_classic && isModernOnly(particleSystemID); }
+	static Bool hidesSystem(UnsignedInt particleSystemID) { return s_classic ? isModernOnly(particleSystemID) : (s_hideStockCannon && isStockOnly(particleSystemID)); }
+	// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon: stock sprites of a particle cannon strike, simulated in both views and
+	/// hidden while W3DParticleCannonFX draws the strike.
+	static void markStockOnly(UnsignedInt particleSystemID);
+	static Bool isStockCannonSystem(const char *templateName);
+	static void setStockCannonHidden(Bool hidden) { s_hideStockCannon = hidden; }
 	static void resetMatch();
 
 	/// GeneralsX @bugfix dhaap 28/12/2026 While one lives, the scorches added are drawn with 'radius' in the classic view (0 = not at all),
@@ -73,6 +78,8 @@ private:
 	static void apply(Bool classic);
 	static Int savedValue(const void *field, Int current);
 	static Bool isModernOnly(UnsignedInt particleSystemID);
+	static Bool isStockOnly(UnsignedInt particleSystemID);
+	static Bool s_hideStockCannon;
 	static Bool s_classic;
 	static Bool s_warmPass;
 	static Real s_stockScorchRadius;

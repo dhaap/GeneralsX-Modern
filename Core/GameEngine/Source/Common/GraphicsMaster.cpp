@@ -42,6 +42,7 @@ namespace
 	std::chrono::steady_clock::time_point s_switchTime;
 	Bool s_switched = FALSE;
 	Bool s_quiet = FALSE;
+	std::unordered_set<UnsignedInt> s_stockOnly;	///< stock particle systems replaced in the modern view (this match)
 	std::unordered_set<UnsignedInt> s_modernOnly;	///< particle systems of modern-only effects (this match)
 
 	// Options that are consumed once when the device / assets load. Clearing them changes nothing on screen, so they
@@ -155,6 +156,33 @@ Bool GraphicsMaster::isModernOnly(UnsignedInt particleSystemID)
 	return s_modernOnly.find(particleSystemID) != s_modernOnly.end();
 }
 
+// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon
+Bool GraphicsMaster::s_hideStockCannon = FALSE;
+
+void GraphicsMaster::markStockOnly(UnsignedInt particleSystemID)
+{
+	s_stockOnly.insert(particleSystemID);
+}
+
+Bool GraphicsMaster::isStockOnly(UnsignedInt particleSystemID)
+{
+	return s_stockOnly.find(particleSystemID) != s_stockOnly.end();
+}
+
+Bool GraphicsMaster::isStockCannonSystem(const char *templateName)
+{
+	if (templateName == nullptr)
+		return FALSE;
+	if (strncmp(templateName, "SupW_", 5) == 0)
+		templateName += 5;
+	static const char *const names[] = { "ParticleCannonUplink_HitFlare", "ParticleUplinkCannon_HitFlare", "ParticleUplinkCannon_Magma", "ParticleUplinkCannon_Sparks",
+		"ParticleUplinkCannon_Shockwave", "ParticleUplinkCannon_Fire", "ParticleUplinkCannon_LaunchFlare" };
+	for (const char *name : names)
+		if (strcmp(name, templateName) == 0)
+			return TRUE;
+	return FALSE;
+}
+
 void GraphicsMaster::resetMatch()
 {
 	// every match loads in the modern view: load-time code reads the user's options directly
@@ -165,6 +193,8 @@ void GraphicsMaster::resetMatch()
 		s_quiet = FALSE;
 	}
 	s_modernOnly.clear();
+	s_stockOnly.clear();
+	s_hideStockCannon = FALSE;
 }
 
 UnsignedInt GraphicsMaster::msSinceSwitch()
