@@ -4,6 +4,8 @@ A graphics mod for **Command & Conquer: Generals – Zero Hour**. It adds a mode
 
 **Website and downloads: [gxremaster.com](https://gxremaster.com/?from=github)**
 
+<a href="https://www.moddb.com/mods/generalsx-modern" title="View GeneralsX Modern on ModDB" target="_blank"><img src="https://button.moddb.com/popularity/medium/mods/75622.png" alt="GeneralsX Modern" /></a>
+
 This repository holds the source code of the game and the renderer. There are no game files in it: **you need your own original copy of Zero Hour.**
 
 *Unofficial fan project. EA has not endorsed and does not support this product. Command & Conquer is a trademark of Electronic Arts Inc.*
