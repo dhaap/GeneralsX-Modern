@@ -194,6 +194,7 @@ public:
 private:
 	Real explosionScale() const;
 	Bool fireball(const Coord3D *pos) const;	///< TRUE: W3DProjectileFX drew it	///< 0: not an explosion; else its size (1 = a tank dying). Worked out once.
+	void emp(const Coord3D *pos) const;	// GeneralsX @feature dhaap 29/12/2026 ModernEffekseer
 	Bool fuelAir(const Coord3D *pos) const;	///< GeneralsX @feature dhaap 27/12/2026 ModernFireballs: TRUE: W3DNukeFX drew it as a fuel-air blast
 	Bool nuke(const Coord3D *pos) const;	///< GeneralsX @feature dhaap 25/12/2026 ModernNuke: TRUE: W3DNukeFX drew it
 	Bool runsStock() const;

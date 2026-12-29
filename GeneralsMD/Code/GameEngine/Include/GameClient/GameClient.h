@@ -155,6 +155,9 @@ public:
 	// GeneralsX @feature dhaap 27/12/2026 ModernFireballs: a fuel-air bomb FX list (MOAB) detonates (scale: 1 = the MOAB); TRUE = drawn by W3DNukeFX, the list's particle systems and light are skipped
 	typedef Bool (*FuelAirHook)( const Coord3D *pos, Real scale );
 	static FuelAirHook s_fuelAirHook;
+	// GeneralsX @feature dhaap 29/12/2026 ModernEffekseer: an EMP FX list plays (scale: 1 = an EMP Patriot); client effects on top of the list
+	typedef void (*EmpHook)( const Coord3D *pos, Real scale );
+	static EmpHook s_empHook;
 	// GeneralsX @feature dhaap 27/12/2026 ModernCookOff: a vehicle died (logic time, before its death modules run); crushed: flattened, not blown up. Read-only, client effects only
 	typedef void (*VehicleDiedHook)( const Object *obj, Bool crushed );
 	static VehicleDiedHook s_vehicleDiedHook;

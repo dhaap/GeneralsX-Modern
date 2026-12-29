@@ -305,7 +305,112 @@ def burst_effect():
 	return {"nodes": [ring, smoke_node, fire, sparks, flash], "end_frame": 190}
 
 
-EFFECTS = {"gx_test_burst": burst_effect}
+# ---------------------------------------------------------------------------------------------------------------------
+# Stage 2 (29/12/2026): the effects the game plays (W3DEffekseer::burst). Scale 1 = a tank dying.
+# ---------------------------------------------------------------------------------------------------------------------
+BILLBOARD_DIRECTIONAL = 4	# the sprite's y axis lies along its flight
+FOLLOW_WHEN_CREATED = 1		# LocationEffectType: born at the parent, then on its own
+SOFT = {"SoftParticleParams": {"Enabled": True, "Distance": 5, "DistanceNear": 1, "DistanceNearOffset": 0}}
+
+
+def pva(location, velocity, acceleration):
+	"""each argument: three (lo, hi) pairs"""
+	def vec(v):
+		return {"X": rnd(*v[0]), "Y": rnd(*v[1]), "Z": rnd(*v[2])}
+	return {"Type": PVA, "PVA": {"Location": vec(location), "Velocity": vec(velocity), "Acceleration": vec(acceleration)}}
+
+
+def streaks(name, count, life, out, up, fall, width, length, glow, start, end):
+	"""glowing fragments drawn as streaks along their flight, shorter as they slow down"""
+	shrink = length[0] / life[1]
+	node_sprite = sprite(colour_rnd(*start), colour_rnd(*end))
+	node_sprite["Sprite"] = {"Billboard": BILLBOARD_DIRECTIONAL}
+	return {
+		"Name": name,
+		"CommonValues": common(count, life[0], life[1], spawn_frames=1),
+		"LocationValues": pva(((-0.6, 0.6), (0.2, 1.6), (-0.6, 0.6)), ((-out, out), up, (-out, out)), ((0, 0), (-1.15 * fall, -0.85 * fall), (0, 0))),
+		"ScalingValues": {"Type": 1, "PVA": {
+			"Scale": {"X": rnd(*width), "Y": rnd(*length), "Z": rnd(1)},
+			"Velocity": {"X": rnd(0), "Y": rnd(-shrink, -0.6 * shrink), "Z": rnd(0)},
+			"Acceleration": {"X": rnd(0), "Y": rnd(0), "Z": rnd(0)}}},
+		"RendererCommonValues": render_common("gx_efk_glow.png", ADD, emissive=glow),
+		"DrawingValues": node_sprite,
+	}
+
+
+def shock_ring(texture, blend, life, reach, colour_start, colour_end, emissive=1.0, lit=False, inner=0.3):
+	edge_out = colour(colour_start[0], colour_start[1], colour_start[2], 0)
+	ring = {
+		"Name": "Ring",
+		"CommonValues": common(1, life, life),
+		"LocationValues": {"Fixed": {"Location": vec3(0, 1.8, 0)}},
+		"RotationValues": {"Fixed": {"Rotation": vec3(90, 0, 0)}},
+		"RendererCommonValues": render_common(texture, blend, emissive=emissive, lit=lit),
+		"DrawingValues": {"Type": RENDER_RING, "Ring": {
+			"VertexCount": 64,
+			"Outer": 2, "Outer_Easing": easing({"X": rnd(6), "Y": rnd(0)}, {"X": rnd(reach), "Y": rnd(0)}, FAST_START, SLOW_END),
+			"Inner": 2, "Inner_Easing": easing({"X": rnd(1), "Y": rnd(0)}, {"X": rnd(inner * reach), "Y": rnd(0)}, FAST_START, SLOW_END),
+			"CenterRatio_Fixed": 0.6,
+			"OuterColor_Fixed": edge_out,
+			"CenterColor": COLOUR_EASING,
+			"CenterColor_Easing": easing(colour_rnd(*colour_start), colour_rnd(*colour_end)),
+			"InnerColor_Fixed": edge_out,
+		}},
+	}
+	ring["AdvancedRendererCommonValuesValues"] = SOFT
+	return ring
+
+
+def fragment_with_trail(count):
+	"""burning pieces on high arcs; each leaves its own thin smoke behind it in the air"""
+	piece = streaks("Piece", count, (34, 60), 1.25, (1.3, 2.7), 0.075, (0.5, 0.8), (1.6, 2.6), 2.4, (255, 206, 128, 255), (220, 60, 12, 0))
+	puff = {
+		"Name": "PieceSmoke",
+		"CommonValues": {"MaxGeneration": {"Infinite": True}, "Life": irnd(38, 62), "Generation": {"GenerationTime": rnd(0.5)},
+			"LocationEffectType": FOLLOW_WHEN_CREATED, "RotationEffectType": 0, "ScaleEffectType": 0, "RemoveWhenParentIsRemoved": False},
+		"LocationValues": pva(((-0.1, 0.1),) * 3, ((-0.03, 0.03), (0.01, 0.06), (-0.03, 0.03)), ((0, 0),) * 3),
+		"RotationValues": {"Type": PVA, "PVA": {
+			"Rotation": {"X": rnd(0), "Y": rnd(0), "Z": rnd(0, 360)}, "Velocity": {"X": rnd(0), "Y": rnd(0), "Z": rnd(-1, 1)}}},
+		"ScalingValues": {"Type": SCALE_SINGLE_PVA, "SinglePVA": {"Scale": rnd(2.6, 3.8), "Velocity": rnd(0.05, 0.09), "Acceleration": rnd(0)}},
+		"RendererCommonValues": render_common("gx_efk_smoke.png", BLEND, fade_in=2, lit=True),
+		"DrawingValues": sprite(colour_rnd(104, 96, 90, 60), colour_rnd(140, 134, 128, 0)),
+		"AdvancedRendererCommonValuesValues": SOFT,
+	}
+	piece["Children"] = {"Node": puff}
+	return piece
+
+
+def streaks_effect():
+	return {"nodes": [fragment_with_trail(6),
+		streaks("Streaks", 26, (16, 46), 1.9, (0.5, 3.0), 0.075, (0.30, 0.55), (3.2, 6.5), 2.6, (255, 214, 140, 255), (255, 70, 14, 0))], "end_frame": 120}
+
+
+def chips_effect():
+	return {"nodes": [
+		streaks("Chips", 11, (8, 24), 1.5, (0.3, 1.9), 0.09, (0.20, 0.36), (2.0, 4.0), 2.4, (255, 226, 168, 255), (255, 96, 24, 0))], "end_frame": 40}
+
+
+def ring_effect():
+	# white and unlit: the game tints it with the lit colour of the ground
+	return {"nodes": [shock_ring("gx_efk_dust.png", BLEND, 64, 46, (255, 255, 255, 130), (255, 255, 255, 0))], "end_frame": 70}
+
+
+def emp_effect():
+	flash = {
+		"Name": "Flash",
+		"CommonValues": common(1, 9, 9),
+		"LocationValues": {"Fixed": {"Location": vec3(0, 5, 0)}},
+		"ScalingValues": {"Type": SCALE_SINGLE_EASING, "SingleEasing": {"Start": rnd(14), "End": rnd(60)}},
+		"RendererCommonValues": render_common("gx_efk_glow.png", ADD, emissive=1.6),
+		"DrawingValues": sprite(colour_rnd(200, 220, 255, 255), colour_rnd(70, 100, 255, 0)),
+	}
+	return {"nodes": [
+		shock_ring("gx_efk_dust.png", ADD, 26, 50, (120, 160, 255, 70), (50, 80, 255, 0), emissive=1.3),
+		streaks("Bolts", 34, (10, 30), 2.6, (0.1, 1.6), 0.02, (0.22, 0.45), (5.0, 10.0), 2.4, (210, 228, 255, 255), (60, 90, 255, 0)),
+		flash], "end_frame": 40}
+
+
+EFFECTS = {"gx_test_burst": burst_effect, "gx_streaks": streaks_effect, "gx_chips": chips_effect, "gx_ring": ring_effect, "gx_emp": emp_effect}
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -358,9 +463,14 @@ def check_roundtrip(effect, efkefc_path):
 	# node blocks of the saved project in order, as text: a simple containment check per leaf is enough here
 	blocks = saved.split("<Node>")[1:]
 	problems = []
-	if len(blocks) != len(effect["nodes"]):
-		problems.append("node count %d, expected %d" % (len(blocks), len(effect["nodes"])))
-	for node, block in zip(effect["nodes"], blocks):
+	nodes = []
+	for node in effect["nodes"]:
+		nodes.append({key: value for key, value in node.items() if key != "Children"})
+		if "Children" in node:
+			nodes.append(node["Children"]["Node"])
+	if len(blocks) != len(nodes):
+		problems.append("node count %d, expected %d" % (len(blocks), len(nodes)))
+	for node, block in zip(nodes, blocks):
 		wanted = []
 		leaves("", node, wanted)
 		for path, text in wanted:

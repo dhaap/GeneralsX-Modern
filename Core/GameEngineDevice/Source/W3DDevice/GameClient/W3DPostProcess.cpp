@@ -264,13 +264,14 @@ W3DPostProcess::~W3DPostProcess()
 		if (m_psCannonGround) pDev->DeletePixelShader(m_psCannonGround);	// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon
 		if (m_psCannonBeam) pDev->DeletePixelShader(m_psCannonBeam);
 		if (m_psCannonArc) pDev->DeletePixelShader(m_psCannonArc);
+		if (m_psEffekseerDepth) pDev->DeletePixelShader(m_psEffekseerDepth);
 		if (m_psWeathering) pDev->DeletePixelShader(m_psWeathering);	// GeneralsX @feature dhaap 10/12/2026 ModernWeathering
 	}
 	m_psEnvSky = m_psEnvPrefilter = m_psEnvDebug = m_psMetalSSR = 0;
 	m_psWeatherWet = m_psWeatherRain = m_psWeatherSand = m_psWeatherFlakes = m_psWeatherSnow = 0;
 	m_psLightCones = 0;	// GeneralsX @feature dhaap 11/12/2026 ModernLightCones	// GeneralsX @feature dhaap 10/12/2026 ModernWeather
 	m_psGroundBlend = 0;	// GeneralsX @feature dhaap 10/12/2026 ModernGroundBlend
-	m_psCannonGround = m_psCannonBeam = m_psCannonArc = 0;	// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon
+	m_psCannonGround = m_psCannonBeam = m_psCannonArc = m_psEffekseerDepth = 0;	// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon
 	m_psWeathering = 0;	// GeneralsX @feature dhaap 10/12/2026 ModernWeathering
 	m_psGBufDebug = 0;
 	m_psBloomPrefilterHDR = m_psExposureLum = m_psExposureReduce = m_psExposureAdapt = m_psColorGradeHDR = 0;
@@ -450,6 +451,7 @@ bool W3DPostProcess::initShaders()
 			if (FAILED(pDev->CreatePixelShader(GXDevShaders::Resolve(W3DShaderBytecode::CannonGroundPS), &m_psCannonGround))) m_psCannonGround = 0;	// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon
 			if (FAILED(pDev->CreatePixelShader(GXDevShaders::Resolve(W3DShaderBytecode::CannonBeamPS), &m_psCannonBeam))) m_psCannonBeam = 0;
 			if (FAILED(pDev->CreatePixelShader(GXDevShaders::Resolve(W3DShaderBytecode::CannonArcPS), &m_psCannonArc))) m_psCannonArc = 0;
+			if (FAILED(pDev->CreatePixelShader(GXDevShaders::Resolve(W3DShaderBytecode::EffekseerDepthPS), &m_psEffekseerDepth))) m_psEffekseerDepth = 0;	// GeneralsX @feature dhaap 29/12/2026 ModernEffekseer
 			// GeneralsX @feature dhaap 07/12/2026 ModernTAA (optional: both or none)
 			if (FAILED(pDev->CreatePixelShader(GXDevShaders::Resolve(W3DShaderBytecode::TAAPS), &m_psTAA))) m_psTAA = 0;
 			if (FAILED(pDev->CreatePixelShader(GXDevShaders::Resolve(W3DShaderBytecode::TAAOutPS), &m_psTAAOut))) m_psTAAOut = 0;
@@ -2322,6 +2324,68 @@ void W3DPostProcess::renderAtmosphereInScene()
 }
 
 // GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon: the particle cannon passes (W3DParticleCannonFX.cpp) draw into the scene target
+// GeneralsX @feature dhaap 29/12/2026 ModernEffekseer: only called while a soft effect plays (one full-screen pass into R32F)
+IDirect3DTexture8 *W3DPostProcess::effekseerDepth(float a, float b)
+{
+	if (!m_isSceneActive || !m_vsFullscreenSM3 || !m_psEffekseerDepth || !SceneDepthClass::Is_Valid()
+		|| SceneDepthClass::Get_Width() != m_sceneWidth || SceneDepthClass::Get_Height() != m_sceneHeight)
+		return nullptr;
+	LPDIRECT3DDEVICE8 pDev = DX8Wrapper::_Get_D3D_Device8();
+	if (m_efkDepthTexture == nullptr
+		&& FAILED(pDev->CreateTexture(m_sceneWidth, m_sceneHeight, 1, D3DUSAGE_RENDERTARGET, (D3DFORMAT)114 /* R32F */, D3DPOOL_DEFAULT, &m_efkDepthTexture)))
+	{
+		m_efkDepthTexture = nullptr;
+		return nullptr;
+	}
+	IDirect3DSurface8 *target = nullptr, *depth = nullptr, *out = nullptr;
+	if (FAILED(pDev->GetRenderTarget(&target)) || !target)
+		return nullptr;
+	if (FAILED(pDev->GetDepthStencilSurface(&depth)))
+		depth = nullptr;
+	D3DVIEWPORT8 savedVp;
+	pDev->GetViewport(&savedVp);
+	bool done = false;
+	if (SUCCEEDED(m_efkDepthTexture->GetSurfaceLevel(0, &out)) && SUCCEEDED(pDev->SetRenderTarget(out, nullptr)))
+	{
+		static const D3DRENDERSTATETYPE s_states[] = {
+			D3DRS_ZENABLE, D3DRS_ZWRITEENABLE, D3DRS_LIGHTING, D3DRS_ALPHABLENDENABLE, D3DRS_ALPHATESTENABLE, D3DRS_CULLMODE,
+			D3DRS_FOGENABLE, D3DRS_STENCILENABLE, D3DRS_COLORWRITEENABLE };
+		static const DWORD s_wanted[] = { FALSE, FALSE, FALSE, FALSE, FALSE, D3DCULL_NONE, FALSE, FALSE, 0xF };
+		const int numStates = (int)(sizeof(s_states) / sizeof(s_states[0]));
+		DWORD saved[sizeof(s_states) / sizeof(s_states[0])];
+		for (int i = 0; i < numStates; ++i)
+		{
+			saved[i] = 0;
+			pDev->GetRenderState(s_states[i], &saved[i]);
+			pDev->SetRenderState(s_states[i], s_wanted[i]);
+		}
+		GXBridge::Set_SRGB_Mask(0);
+		pDev->SetTexture(0, SceneDepthClass::Peek_Texture());
+		pDev->SetTextureStageState(0, D3DTSS_MINFILTER, D3DTEXF_POINT);
+		pDev->SetTextureStageState(0, D3DTSS_MAGFILTER, D3DTEXF_POINT);
+		pDev->SetTextureStageState(0, D3DTSS_MIPFILTER, D3DTEXF_NONE);
+		pDev->SetTextureStageState(0, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP);
+		pDev->SetTextureStageState(0, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
+		const float proj[4] = { SceneDepthClass::Get_Far(), a, b, 0.0f };
+		pDev->SetPixelShaderConstant(0, proj, 1);
+		drawCannonQuad(m_psEffekseerDepth, -1.0f, -1.0f, 1.0f, 1.0f, 0xF);
+		pDev->SetPixelShader(0);
+		pDev->SetVertexShader(0);
+		pDev->SetTexture(0, nullptr);
+		pDev->SetRenderTarget(target, depth);
+		for (int i = 0; i < numStates; ++i)
+			pDev->SetRenderState(s_states[i], saved[i]);
+		done = true;
+	}
+	if (out) out->Release();
+	pDev->SetViewport(&savedVp);
+	target->Release();
+	if (depth) depth->Release();
+	DX8Wrapper::Invalidate_Cached_Render_States();
+	reseedSceneGlobalRenderStates(pDev);
+	return done ? m_efkDepthTexture : nullptr;
+}
+
 void W3DPostProcess::renderParticleCannonInScene(bool beams)
 {
 	if (!m_isSceneActive || ShaderClass::Is_Backface_Culling_Inverted() || !wantParticleCannon(beams))
@@ -3473,6 +3537,7 @@ void W3DPostProcess::releaseGBufferTargets()
 	if (m_gbufMSAASurface) { m_gbufMSAASurface->Release(); m_gbufMSAASurface = nullptr; }
 	if (m_gbufSurface) { m_gbufSurface->Release(); m_gbufSurface = nullptr; }
 	if (m_gbufTexture) { m_gbufTexture->Release(); m_gbufTexture = nullptr; }
+	if (m_efkDepthTexture) { m_efkDepthTexture->Release(); m_efkDepthTexture = nullptr; }	// GeneralsX @feature dhaap 29/12/2026 ModernEffekseer
 	m_gbufSamples = -1;
 }
 

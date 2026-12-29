@@ -880,6 +880,7 @@ GameClient::BulletHitHook GameClient::s_bulletHitHook = nullptr;	// GeneralsX @f
 GameClient::HeavyBurstHook GameClient::s_heavyBurstHook = nullptr;	// GeneralsX @feature dhaap 24/12/2026 ModernProjectiles
 GameClient::FireballHook GameClient::s_fireballHook = nullptr;	// GeneralsX @feature dhaap 24/12/2026 ModernFireballs
 GameClient::NukeHook GameClient::s_nukeHook = nullptr;	// GeneralsX @feature dhaap 25/12/2026 ModernNuke
+GameClient::EmpHook GameClient::s_empHook = nullptr;	// GeneralsX @feature dhaap 29/12/2026 ModernEffekseer
 GameClient::FuelAirHook GameClient::s_fuelAirHook = nullptr;	// GeneralsX @feature dhaap 27/12/2026 ModernFireballs: fuel-air bombs
 GameClient::VehicleDiedHook GameClient::s_vehicleDiedHook = nullptr;	// GeneralsX @feature dhaap 27/12/2026 ModernCookOff
 GameClient::ShellBurstHook GameClient::s_shellBurstHook = nullptr;	// GeneralsX @feature dhaap 18/12/2026 ModernProjectiles

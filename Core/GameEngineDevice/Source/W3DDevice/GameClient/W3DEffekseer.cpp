@@ -41,10 +41,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <string>
+#include <vector>
 #include "Common/File.h"
 #include "Common/FileSystem.h"
 #include "Common/GlobalData.h"
 #include "Common/GraphicsMaster.h"
+#include "Common/GameUtility.h"
+#include "GameClient/View.h"
+#include "GameLogic/PartitionManager.h"
 #include "W3DDevice/GameClient/W3DPostProcess.h"
 #include "WW3D2/camera.h"
 #include "WW3D2/d3d9bridge.h"
@@ -55,6 +59,17 @@
 
 namespace
 {
+	/// GeneralsX @feature dhaap 29/12/2026 stage 2: what the game has playing (hidden while its place is under the fog of war)
+	struct Playing { Int handle; Coord3D pos; Bool shown, soft; };
+	std::vector<Playing> s_playing;
+	const size_t MAX_PLAYING = 40;
+
+	Bool inSight(const Coord3D &pos)
+	{
+		return ThePartitionManager == nullptr
+			|| ThePartitionManager->getShroudStatusForPlayer(rts::getObservedOrLocalPlayerIndex_Safe(), &pos) == CELLSHROUD_CLEAR;
+	}
+
 	bool s_failed = false;			// the renderer could not be created on this device: off until the device changes
 	void *s_failedDevice = nullptr;
 	bool s_hooked = false;
@@ -180,6 +195,38 @@ Int W3DEffekseer::play(const char *name, const Coord3D &pos, Real scale)
 	return handle;
 }
 
+// GeneralsX @feature dhaap 29/12/2026 stage 2: an effect of the game.
+void W3DEffekseer::burst(Look look, const Coord3D &pos, Real scale, const RGBColor *tint)
+{
+	static const char *const names[] = { "gx_streaks", "gx_chips", "gx_ring", "gx_emp" }	/* make_effekseer_effects.py */;
+	if (!isAvailable() || GraphicsMaster::isClassic() || s_playing.size() >= MAX_PLAYING || !inSight(pos))
+		return;
+	Playing p;
+	p.handle = play(names[look], pos, scale);
+	if (p.handle < 0)
+		return;
+	p.pos = pos;
+	p.shown = TRUE;
+	p.soft = look != LOOK_CHIPS;
+	if (tint != nullptr)
+		GXEffekseer::Set_Tint(p.handle, tint->red, tint->green, tint->blue);
+	s_playing.push_back(p);
+}
+
+// behind the loading screen: files, textures and shaders are used once, far too small to be seen
+void W3DEffekseer::warm()
+{
+	if (!isAvailable() || TheTacticalView == nullptr)
+		return;
+	const Coord2D look = TheTacticalView->getPosition2D();
+	const Coord3D at = { look.x, look.y, 0.0f };
+	play("gx_streaks", at, 0.001f);
+	play("gx_chips", at, 0.001f);
+	play("gx_ring", at, 0.001f);
+	play("gx_emp", at, 0.001f);
+	GXEffekseer::Update(3.0f);
+}
+
 void W3DEffekseer::stop(Int handle)
 {
 	GXEffekseer::Stop(handle);
@@ -194,6 +241,7 @@ void W3DEffekseer::reset()
 {
 	GXEffekseer::Stop_All();
 	GXEffekseer::Forget_Effects();
+	s_playing.clear();
 	s_haveTime = false;
 }
 
@@ -251,6 +299,23 @@ void W3DEffekseer::update()
 	if (GXEffekseer::Get_Effect_Count() == 0)
 		return;
 	GXEffekseer::Update(dt * 60.0f);
+	for (size_t i = 0; i < s_playing.size();)
+	{
+		Playing &p = s_playing[i];
+		if (!GXEffekseer::Exists(p.handle))
+		{
+			p = s_playing.back();
+			s_playing.pop_back();
+			continue;
+		}
+		const Bool seen = inSight(p.pos);
+		if (seen != p.shown)
+		{
+			p.shown = seen;
+			GXEffekseer::Set_Shown(p.handle, seen);
+		}
+		++i;
+	}
 }
 
 void W3DEffekseer::render(CameraClass &camera)
@@ -266,6 +331,25 @@ void W3DEffekseer::render(CameraClass &camera)
 	if (pDev == nullptr || GXBridge::Get_Device9() != GXEffekseer::Get_Device())
 		return;
 	GXEffekseer::On_Reset_Device();	// no-op unless a device reset released the buffers
+
+	// W3D matrices are column-vector; Direct3D (and Effekseer) want the transposes. View space is right-handed (the
+	// camera looks down -z) and the D3D projection carries the flip, which is exactly a right-handed Direct3D camera:
+	// the runtime is set to a right-handed coordinate system to match.
+	Matrix3D view3;
+	camera.Get_View_Matrix(&view3);
+	Matrix4x4 proj;
+	camera.Get_D3D_Projection_Matrix(&proj);
+	const Matrix4x4 viewT = Matrix4x4(view3).Transpose();
+	const Matrix4x4 projT = proj.Transpose();
+
+	// GeneralsX @feature dhaap 29/12/2026 stage 2: soft edges need the scene depth as z / w (only while such an effect is on screen)
+	void *depth9 = nullptr;
+	for (const Playing &p : s_playing)
+		if (p.soft && p.shown && TheW3DPostProcess != nullptr)
+		{
+			depth9 = GXBridge::Peek_Texture9(TheW3DPostProcess->effekseerDepth(-projT[2][2], projT[3][2]));
+			break;
+		}
 
 	DX8Wrapper::Apply_Render_State_Changes();
 
@@ -296,18 +380,10 @@ void W3DEffekseer::render(CameraClass &camera)
 	// Colour only: the scene alpha is the bloom's emissive mask in the 8-bit path (W3DPostProcess, ModernBloom)
 	pDev->SetRenderState(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
 
-	// W3D matrices are column-vector; Direct3D (and Effekseer) want the transposes. View space is right-handed (the
-	// camera looks down -z) and the D3D projection carries the flip, which is exactly a right-handed Direct3D camera:
-	// the runtime is set to a right-handed coordinate system to match.
-	Matrix3D view3;
-	camera.Get_View_Matrix(&view3);
-	Matrix4x4 proj;
-	camera.Get_D3D_Projection_Matrix(&proj);
-	const Matrix4x4 viewT = Matrix4x4(view3).Transpose();
-	const Matrix4x4 projT = proj.Transpose();
 	GXEffekseer::DrawParams params;
 	params.view = &viewT[0][0];
 	params.projection = &projT[0][0];
+	params.depthTexture = depth9;
 	params.linearTarget = linear;
 	params.intensity = linear ? hdrIntensity() : 1.0f;
 	// Smoke and dust (nodes with the "Lighting" material) take the map's sun and ambient light, so they follow the time
@@ -349,6 +425,8 @@ void W3DEffekseer::render(CameraClass &camera)
 
 Bool W3DEffekseer::isAvailable() { return FALSE; }
 Int W3DEffekseer::play(const char *, const Coord3D &, Real) { return -1; }
+void W3DEffekseer::burst(Look, const Coord3D &, Real, const RGBColor *) {}
+void W3DEffekseer::warm() {}
 void W3DEffekseer::stop(Int) {}
 void W3DEffekseer::stopAll() {}
 void W3DEffekseer::update() {}

@@ -158,7 +158,14 @@ float4 main(float2 uv : TEXCOORD0) : COLOR
 
 	float3 R = reflect(Vd, puddle > 0.01 ? NrV : Nv);
 	float3 Rw = float3(dot(GCamX.xyz, R), dot(GCamY.xyz, R), dot(GCamZ.xyz, R));
-	float3 env = (Wet.w > 0.5) ? EnvCubeLod(EnvTex, EnvCubeDir(Rw), puddle > 0.01 ? 1.0 : 4.0).rgb : SkyCol.rgb;
+	float3 env = (Wet.w > 0.5) ? EnvCubeLod(EnvTex, EnvCubeDir(Rw), puddle > 0.01 ? 0.0 : 4.0).rgb : SkyCol.rgb;
+	// GeneralsX @tweak dhaap 29/12/2026 an overcast sky is not one grey: brighter and darker clouds drift over the water (a flat tone read as paint)
+	if (puddle > 0.01)
+	{
+		float2 cq = (Pw.xy + Rw.xy * 60.0) / 46.0 + Wet.z * float2(0.021, 0.013);
+		float cloud = 0.62 * ValueNoise(cq) + 0.38 * ValueNoise(cq * 2.3 + 9.1);
+		env *= lerp(0.45, 1.50, smoothstep(0.25, 0.78, cloud));
+	}
 	float3 refl = env;
 	float conf = 0.0;
 	[branch] if (puddle > 0.01)
@@ -215,7 +222,7 @@ float4 main(float2 uv : TEXCOORD0) : COLOR
 	}
 
 	// puddle water is darker underneath (the ground shows through less)
-	a *= 1.0 - puddle * (0.2 + 0.4 * deep);
+	a *= 1.0 - puddle * (0.30 + 0.40 * deep);
 	float4 outc = float4(w * refl, a * (1.0 - w));
 
 	// ---- drop splashes (up-facing surfaces; puddles already show ripples) ----

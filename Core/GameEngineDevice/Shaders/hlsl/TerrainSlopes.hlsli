@@ -170,5 +170,8 @@ float3 RockAlbedo(float3 albedo, float lum, SlopeResult r)
 	float target = 0.5 * (lum + sqrt(max(lum, 0.0)) * 0.55);
 	float flatten = StrataParams.w * r.weight;
 	float3 a = albedo * lerp(1.0, target / max(lum, 0.02), flatten);
+	// GeneralsX @bugfix dhaap 29/12/2026 some stock cliff tiles lean to violet (green the lowest channel); in our brighter light that
+	// showed: rock is brought to neutral grey-brown, everything else keeps its hue
+	a.g = max(a.g, lerp(a.g, min(a.r, a.b), 0.85 * r.weight));
 	return a * r.tone;
 }

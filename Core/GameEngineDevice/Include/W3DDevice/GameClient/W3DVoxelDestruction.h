@@ -54,6 +54,9 @@ public:
 	/// warhead (a wide, shallow crater, more soot around it, more debris thrown further). FALSE: this object has no grid (too small, no meshes, limits).
 	static Bool carve(const Object *obj, Drawable *draw, const Vector3 &worldHit, const Vector3 &worldNrm, const Vector3 &dir,
 		float radius, float scorch, float blast, std::vector<Piece> *removed, std::vector<Piece> *fallen);
+	/// GeneralsX @feature dhaap 29/12/2026 ModernParticleCannon: a beam from straight above burns its way down. Takes what stands highest
+	/// under the place, one bite a call. burnt: where it was. FALSE: nothing is left there above the ground (or no grid).
+	static Bool burnDown(const Object *obj, Drawable *draw, const Vector3 &world, float radius, Vector3 &burnt);
 	static Bool isCarved(const Object *obj, const Vector3 &world);	///< is the building already gone at this place?
 	static void update(Bool hide);	///< once per rendered frame: model changes, repair, hand the carve to the render objects
 	static void render(CameraClass &camera);	///< the insides, before the meshes

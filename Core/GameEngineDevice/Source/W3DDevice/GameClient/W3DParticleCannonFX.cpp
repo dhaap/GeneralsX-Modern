@@ -42,6 +42,7 @@
 #include "Common/ThingTemplate.h"
 #include "GameClient/ClientRandomValue.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/DrawableInfo.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/ParticleSys.h"
 #include "GameClient/Smudge.h"
@@ -59,6 +60,7 @@
 #include "W3DDevice/GameClient/W3DHeatHaze.h"
 #include "W3DDevice/GameClient/W3DPostProcess.h"
 #include "W3DDevice/GameClient/W3DScene.h"
+#include "W3DDevice/GameClient/W3DVoxelDestruction.h"
 #include "WW3D2/camera.h"
 #include "WW3D2/coltest.h"
 #include "WW3D2/dx8wrapper.h"
@@ -115,6 +117,9 @@ namespace
 		Vector3 foot;						///< smoothed
 		Vector3 goal;						///< where the logic has it
 		Real touchZ, touchGoal;				///< top of what it hits
+		ObjectID under, cutOf;				///< building in the beam, and the one cutZ belongs to
+		Real cutZ;							///< how far down the beam has cut into it
+		Bool restore;						///< read from a save: the furrow is laid again along the trail
 		Real seed;
 		Real owedDust, owedSpark, owedWisp;
 		Vector3 colA, colB;
@@ -637,9 +642,10 @@ namespace
 		return ThePartitionManager->getShroudStatusForPlayer(player->getPlayerIndex(), &c) != CELLSHROUD_CLEAR;
 	}
 
-	/// height of whatever the beam hits first
-	Real topAt(const Vector3 &foot)
+	/// height of whatever the beam hits first; under: the building, if it is one
+	Real topAt(const Vector3 &foot, ObjectID &under)
 	{
+		under = INVALID_ID;
 		if (W3DDisplay::m_3DScene == nullptr)
 			return foot.Z;
 		CastResultStruct result;
@@ -647,7 +653,77 @@ namespace
 		RayCollisionTestClass test(ray, &result, COLL_TYPE_ALL);
 		if (!W3DDisplay::m_3DScene->castRay(test, FALSE, (Int)(PICK_TYPE_SELECTABLE | PICK_TYPE_FORCEATTACKABLE)) || result.StartBad)
 			return foot.Z;
+		if (test.CollidedRenderObj != nullptr)
+			if (const DrawableInfo *info = (const DrawableInfo *)test.CollidedRenderObj->Get_User_Data())
+				if (info->m_drawable != nullptr && info->m_drawable->getObject() != nullptr && info->m_drawable->getObject()->isKindOf(KINDOF_STRUCTURE))
+					under = info->m_drawable->getObject()->getID();
 		return std::max(foot.Z, foot.Z + 160.0f * (1.0f - result.Fraction));
+	}
+
+	/// GeneralsX @feature dhaap 29/12/2026 the beam cuts into a building: a bite every few frames, always out of what stands highest under
+	/// it, so it goes down through the floors where it lingers and leaves a slot where it moves (W3DVoxelDestruction; the health
+	/// of the building limits what may go). Returns the height the beam reaches now.
+	Real burnBuilding(Beam &b, UnsignedInt now, Real top)
+	{
+		Object *obj = b.under != INVALID_ID ? TheGameLogic->findObjectByID(b.under) : nullptr;
+		Drawable *d = obj ? obj->getDrawable() : nullptr;
+		if (d == nullptr)
+		{
+			b.cutOf = INVALID_ID;
+			return top;
+		}
+		if (b.cutOf != b.under)
+		{
+			b.cutOf = b.under;
+			b.cutZ = top;
+		}
+		if (now % 4 == 0 && b.power > 0.3f)
+		{
+			Vector3 at(b.goal.X, b.goal.Y, top);
+			if (W3DVoxelDestruction::burnDown(obj, d, b.goal, 3.4f + 3.2f * b.width, at))
+			{
+				b.cutZ = at.Z;
+				throwSparks(b, 5, 0.9f);
+				if (now % 8 == 0)
+					throwDust(b, 2, FALSE);
+			}
+			else
+				b.cutZ = W3DVoxelDestruction::isCarved(obj, Vector3(b.goal.X, b.goal.Y, top - 1.5f)) ? b.goal.Z : top;
+		}
+		return std::max(b.goal.Z, std::min(top, b.cutZ));
+	}
+
+	/// a save made during the strike: the logic leaves a chain of burning remnants behind the beam and saves them; the furrow is
+	/// melted again along them, the older ones cooled down
+	void restoreFurrow(Beam &b)
+	{
+		b.restore = FALSE;
+		std::vector<std::pair<ObjectID, Vector3> > trail;
+		for (Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject())
+			if (o->getTemplate() != nullptr && strstr(o->getTemplate()->getName().str(), "TrailRemnant") != nullptr)
+			{
+				const Coord3D *p = o->getPosition();
+				trail.push_back(std::make_pair(o->getID(), Vector3(p->x, p->y, p->z)));
+			}
+		std::sort(trail.begin(), trail.end(), [](const std::pair<ObjectID, Vector3> &x, const std::pair<ObjectID, Vector3> &y) { return x.first < y.first; });
+		if (trail.empty() || b.wet || (b.furrow == nullptr && (b.furrow = newFurrow(b.goal)) == nullptr))
+			return;
+		Vector3 last = trail.front().second;
+		for (const auto &t : trail)
+		{
+			const Vector3 step = t.second - last;
+			const Int n = step.Length() < 60.0f ? std::max(1, (Int)(step.Length() / 4.0f)) : 1;	// (another cannon's trail: no line across)
+			for (Int k = 1; k <= n; ++k)
+			{
+				const Vector3 p = n > 1 ? last + step * ((Real)k / n) : t.second;
+				const Real uneven = 0.70f + 0.75f * tileNoise(p.X * 0.045f, p.Y * 0.045f, 4096, 31u);
+				for (Int j = 0; j < 8; ++j)
+					melt(*b.furrow, p, 13.0f * uneven, 1.0f);
+				for (Int j = 0; j < 4; ++j)
+					cool(*b.furrow);
+			}
+			last = t.second;
+		}
 	}
 
 	const LaserUpdate *laserUpdate(W3DLaserDraw *draw)
@@ -704,15 +780,17 @@ namespace
 				return;
 			land(b);
 		}
-		b.touchGoal = s_skip & 32 ? b.goal.Z : topAt(b.goal);
+		b.touchGoal = s_skip & 32 ? b.goal.Z : burnBuilding(b, now, topAt(b.goal, b.under));
 		if (!b.seen)
 			return;
 		const Real p = b.power;
+		if (b.restore)
+			restoreFurrow(b);
 		if (!b.wet)
 		{
 			if (b.furrow == nullptr)
 				b.furrow = newFurrow(b.goal);
-			if (b.furrow != nullptr)
+			if (b.furrow != nullptr && b.touchGoal < b.goal.Z + 6.0f)	// not through a roof
 			{
 				// (the cut wanders and widens with the ground)
 				const Real uneven = 0.70f + 0.75f * tileNoise(b.goal.X * 0.045f, b.goal.Y * 0.045f, 4096, 31u);
@@ -771,6 +849,7 @@ namespace
 			b.seed = rnd(0.0f, 1.0f);
 			if (b.width > 0.2f && !b.launch)
 			{
+				b.restore = TRUE;
 				b.landed = TRUE;	// a save made during the strike: it goes on, without the first blow
 				b.bornMs = ms - 1000;
 			}

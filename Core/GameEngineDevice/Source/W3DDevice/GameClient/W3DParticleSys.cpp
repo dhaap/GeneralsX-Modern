@@ -367,7 +367,7 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 			RGBAArray[pointCount].Z = color->blue;
 			RGBAArray[pointCount].W = p->getAlpha();
 			if (blast)
-				RGBAArray[pointCount].W = 1.0f;	// GeneralsX @feature dhaap 28/12/2026 burning gas: the alpha is its density (SoftParticlePS Blast)
+				RGBAArray[pointCount].W = sys->isBlastReactive() ? 0.96f : 1.0f;	// 1 = W3DNukeFX, which poses its own soot. GeneralsX @feature dhaap 28/12/2026 burning gas: the alpha is its density (SoftParticlePS Blast)
 			if (flameGain != 1.0f)	// GeneralsX @feature dhaap 28/12/2026 ModernFlames
 			{
 				Vector4 &c = RGBAArray[pointCount];

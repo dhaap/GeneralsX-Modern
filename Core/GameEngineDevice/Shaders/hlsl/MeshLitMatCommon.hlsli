@@ -730,6 +730,12 @@ GX_PS_MAIN	// GeneralsX @feature dhaap 07/12/2026 ModernGBuffer (GBufCommon.hlsl
 		{
 			float3 wc = GXLIN(tex2Dlod(BaseTex, float4(i.uv, 0.0, 5.5)).rgb);
 			float wl = dot(wc, float3(0.3, 0.55, 0.15));
+			// GeneralsX @bugfix dhaap 29/12/2026 the team's paint is on the outside only: a shallow hole in a painted roof showed a blue sheet
+			float3 painted = wc * md.rgb;
+			float pm = max(painted.r, max(painted.g, painted.b));
+			float team = smoothstep(0.35, 0.65, (pm - min(painted.r, min(painted.g, painted.b))) / max(pm, 1e-3));
+			wc = lerp(wc, max(wl, GXLIN1(0.42)).xxx * float3(1.0, 0.97, 0.91), team);
+			lit = lerp(lit, dot(lit, float3(0.3, 0.55, 0.15)).xxx, team);
 			base.rgb = lerp(float3(wl, wl * 0.98, wl * 0.93), wc, 0.5) * (0.75 + 0.4 * (ValueNoise(P * 2.7) * 0.6 + ValueNoise(P * 7.0) * 0.4));
 			// (0.45: the pale inside of a roof in full sun read as a bright disc lying on the roof, USA Command Center)
 			lit = lit * 0.45 + GXLIN(float3(0.07, 0.068, 0.064));	// a room is never black: light comes in through what is open

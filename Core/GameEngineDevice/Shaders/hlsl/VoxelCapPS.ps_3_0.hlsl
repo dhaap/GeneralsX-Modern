@@ -73,6 +73,12 @@ GX_PS_MAIN
 	float3 fallback = GXLIN(float3(0.58, 0.56, 0.52));
 	here = lerp(fallback, here, Cell.y);
 	mean = lerp(fallback, mean, Cell.y);
+	// GeneralsX @bugfix dhaap 29/12/2026 the team's paint does not go through the wall
+	float hm = max(here.r, max(here.g, here.b)), mm = max(mean.r, max(mean.g, mean.b));
+	float hs = smoothstep(0.4, 0.7, (hm - min(here.r, min(here.g, here.b))) / max(hm, 1e-3)) * (1.0 - isSkin);
+	float ms = smoothstep(0.4, 0.7, (mm - min(mean.r, min(mean.g, mean.b))) / max(mm, 1e-3));
+	here = lerp(here, fallback * 0.8, hs);
+	mean = lerp(mean, fallback * 0.8, ms);
 	float lumHere = dot(here, float3(0.3, 0.55, 0.15)), lumMean = dot(mean, float3(0.3, 0.55, 0.15));
 	// what is under the paint: the same material, paler and dustier (fresh fracture), never darker than weathered concrete
 	float3 core = lerp(here, float3(1.0, 0.97, 0.92) * max(lumHere, lumMean), 0.4) * 0.95 + GXLIN(float3(0.05, 0.047, 0.04));

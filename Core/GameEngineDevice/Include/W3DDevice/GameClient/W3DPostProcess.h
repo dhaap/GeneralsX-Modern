@@ -60,6 +60,8 @@ public:
 	bool endSceneAndApply();
 
 	bool isPostProcessActive() const { return m_isSceneActive; }
+	// GeneralsX @feature dhaap 29/12/2026 ModernEffekseer soft particles: the scene depth as z / w = a + b / d (R32F, scene size); null: none
+	IDirect3DTexture8 *effekseerDepth(float a, float b);
 	void renderParticleCannonInScene(bool beams);	// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon: under the particles (ground, light) / over them (beams)
 	void renderAtmosphereInScene();	// GeneralsX @bugfix dhaap 26/12/2026 haze under the particles (RTS3DScene::Flush)
 
@@ -264,6 +266,8 @@ private:
 	DWORD m_psCannonGround = 0;
 	DWORD m_psCannonBeam = 0;
 	DWORD m_psCannonArc = 0;
+	DWORD m_psEffekseerDepth = 0;	// GeneralsX @feature dhaap 29/12/2026 ModernEffekseer
+	IDirect3DTexture8 *m_efkDepthTexture = nullptr;
 	DWORD m_psWeatherSand = 0;
 	DWORD m_psWeatherFlakes = 0;	// GeneralsX @feature dhaap 26/12/2026 falling snow
 	DWORD m_psWeatherWet = 0;

@@ -48,6 +48,8 @@ namespace GXEffekseer
 		float sunDirection[3];
 		float sunColor[3];
 		float ambientColor[3];
+		// Stage 2: soft particles. IDirect3DTexture9* with the projected depth z / w of the scene (null: hard edges).
+		void *depthTexture;
 	};
 
 	// device9 = IDirect3DDevice9*. False when the renderer could not be created (the library then stays shut down).
@@ -63,6 +65,9 @@ namespace GXEffekseer
 	// Plays an effect file at a world position (game space: z up). scale multiplies its size. Returns a handle (>= 0)
 	// or -1 (not ready, file missing, bad file). Loaded effects are cached by path until Shutdown / Forget_Effects.
 	int Play(const char *path, float x, float y, float z, float scale);
+	// A playing effect: colour multiplier (0..1) / hidden but still running.
+	void Set_Tint(int handle, float r, float g, float b);
+	void Set_Shown(int handle, bool shown);
 	void Stop(int handle);
 	void Stop_All();
 	bool Exists(int handle);

@@ -346,6 +346,81 @@ index 981b0003..6cce4c8f 100644
  
      // Log feature support info an extension list
      Logger::info(str::format("Device properties:"
+diff --git a/src/dxvk/dxvk_graphics.cpp b/src/dxvk/dxvk_graphics.cpp
+index 72ed345f..4803e88d 100644
+--- a/src/dxvk/dxvk_graphics.cpp
++++ b/src/dxvk/dxvk_graphics.cpp
+@@ -1105,6 +1105,12 @@ namespace dxvk {
+       if (this->canCreateBasePipeline(state))
+         return;
+ 
++      // GeneralsX: compile before taking the lock. Variants of one shader pair
++      // take up to a second each on MoltenVK; holding the lock meant that all
++      // workers queued up here one by one, and the CS thread behind them as
++      // soon as it needed a new variant (the picture froze for seconds).
++      this->getOptimizedPipeline(state);
++
+       // Prevent other threads from adding new instances and check again
+       std::unique_lock<dxvk::mutex> lock(m_mutex);
+       instance = this->findInstance(state);
+@@ -1359,20 +1365,30 @@ namespace dxvk {
+     DxvkGraphicsPipelineFastInstanceKey key(m_device,
+       m_shaders, state, m_flags, m_specConstantMask);
+ 
+-    std::lock_guard lock(m_fastMutex);
++    std::unique_lock<dxvk::mutex> lock(m_fastMutex);
++
++    // GeneralsX: only wait for a thread that is compiling this very pipeline,
++    // so that identical Vulkan pipelines are still never compiled twice.
++    m_fastCond.wait(lock, [this, &key] {
++      return m_fastPending.find(key) == m_fastPending.end();
++    });
+ 
+     auto entry = m_fastPipelines.find(key);
+     if (entry != m_fastPipelines.end())
+       return entry->second;
+ 
+-    // Keep pipeline locked to prevent multiple threads from compiling
+-    // identical Vulkan pipelines. This should be rare, but has been
+-    // buggy on some drivers in the past, so just don't allow it.
++    m_fastPending.insert(key);
++    lock.unlock();
++
+     VkPipeline handle = createOptimizedPipeline(key);
+ 
++    lock.lock();
++    m_fastPending.erase(key);
++
+     if (handle)
+       m_fastPipelines.insert({ key, handle });
+ 
++    m_fastCond.notify_all();
+     return handle;
+   }
+ 
+diff --git a/src/dxvk/dxvk_graphics.h b/src/dxvk/dxvk_graphics.h
+index 2dde3e16..02161594 100644
+--- a/src/dxvk/dxvk_graphics.h
++++ b/src/dxvk/dxvk_graphics.h
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include <mutex>
++#include <unordered_set>
+ 
+ #include "../util/sync/sync_list.h"
+ 
+@@ -610,6 +611,10 @@ namespace dxvk {
+     std::unordered_map<
+       DxvkGraphicsPipelineFastInstanceKey,
+       VkPipeline, DxvkHash, DxvkEq>               m_fastPipelines;
++    dxvk::condition_variable                      m_fastCond;
++    std::unordered_set<
++      DxvkGraphicsPipelineFastInstanceKey,
++      DxvkHash, DxvkEq>                           m_fastPending;
+ 
+     DxvkGraphicsPipelineInstance* createInstance(
+       const DxvkGraphicsPipelineStateInfo& state,
 diff --git a/src/util/util_small_vector.h b/src/util/util_small_vector.h
 index 50d26edf..2749f4de 100644
 --- a/src/util/util_small_vector.h

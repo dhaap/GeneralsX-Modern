@@ -953,10 +953,52 @@ namespace
 								lightNear(m + nrm * (0.6f * g.cell), sunV, skyV);
 								const Real tone = 0.9f + 0.2f * hashf(x, y, z, 31 + s);
 								const unsigned col = colour(tone, sk.u, sk.v, skyV);
-								const Vector3 in = sk.n * (-WALL * (0.8f + 0.4f * hashf(x, y, z, 37 + s)));
-								const Vector3 lift = sk.n * -0.03f;
-								vertex(pa + lift, nrm, col, sunV, 0.25f); vertex(pb + lift, nrm, col, sunV, 0.25f);
-								vertex(pb + in, nrm, col, sunV, 0.25f); vertex(pa + in, nrm, col, sunV, 0.25f);
+								// GeneralsX @tweak dhaap 29/12/2026 a break in two layers: the thin skin of the wall, and under it the
+								// concrete, thicker (roofs most) and torn further into the opening here and there. One thin band looked
+								// like cut paper. The steps come from smooth noise at the points, so neighbouring pieces meet.
+								const Real roof = std::min(1.0f, std::max(0.0f, (sk.n.Z - 0.4f) * 2.5f)), thick = WALL * (1.35f + 1.0f * roof);
+								const Vector3 lift = sk.n * -0.03f, skin = sk.n * -0.22f;
+								const Vector3 ends[2] = { pa, pb };
+								Vector3 top[2], ledge[2], foot[2];
+								for (Int q = 0; q < 2; ++q)
+								{
+									const Real torn = noise3(ends[q] * 0.55f, 71u), deep = noise3(ends[q] * 0.35f, 73u);
+									top[q] = ends[q] + skin;
+									ledge[q] = top[q] + nrm * (1.5f * std::max(0.0f, torn - 0.35f)) - sk.n * (0.25f * torn);
+									foot[q] = ends[q] - sk.n * (thick * (0.7f + 0.6f * deep)) + nrm * (0.9f * (deep - 0.5f));
+								}
+								const unsigned dark = colour(tone * 0.8f, sk.u, sk.v, skyV);
+								vertex(pa + lift, nrm, col, sunV, 0.12f); vertex(pb + lift, nrm, col, sunV, 0.12f);
+								vertex(top[1], nrm, col, sunV, 0.12f); vertex(top[0], nrm, col, sunV, 0.12f);
+								vertex(top[0], sk.n, col, sunV, 0.25f); vertex(top[1], sk.n, col, sunV, 0.25f);
+								vertex(ledge[1], sk.n, col, sunV, 0.25f); vertex(ledge[0], sk.n, col, sunV, 0.25f);
+								vertex(ledge[0], nrm, dark, sunV, 0.25f); vertex(ledge[1], nrm, dark, sunV, 0.25f);
+								vertex(foot[1], nrm, dark, sunV, 0.25f); vertex(foot[0], nrm, dark, sunV, 0.25f);
+								// bars left standing out of the concrete, bent down by their own weight
+								if (extras < 1000 && !full() && hashf(x, y, z, 141 + s) < 0.16f)
+								{
+									Vector3 across = pb - pa;
+									across.Normalize();
+									const Vector3 p0 = (ledge[0] + foot[0] + ledge[1] + foot[1]) * 0.25f - nrm * 0.2f;
+									const Real len = 1.2f + 2.6f * hashf(x, y, z, 145 + s);
+									const Vector3 p1 = p0 + nrm * (len * 0.6f) + across * ((hashf(x, y, z, 149 + s) - 0.5f) * 0.5f * len);
+									const Vector3 p2 = p1 + nrm * (len * 0.3f) - Vector3(0.0f, 0.0f, len * (0.15f + 0.45f * hashf(x, y, z, 153 + s)));
+									const unsigned rust = colour(1.0f, sk.u, sk.v, std::max(skyV, 0.3f));
+									const Vector3 *pt[3] = { &p0, &p1, &p2 };
+									for (Int q = 0; q < 2; ++q)
+									{
+										const Vector3 run = *pt[q + 1] - *pt[q];
+										Vector3 side, upw;
+										Vector3::Cross_Product(run, across, &side);
+										if (side.Length2() < 1.0e-6f)
+											break;
+										side.Normalize();
+										Vector3::Cross_Product(side, run, &upw);
+										upw.Normalize();
+										box((*pt[q] + *pt[q + 1]) * 0.5f, upw * 0.09f, side * 0.09f, run * 0.5f, rust, sunV, 1.0f, false);
+									}
+									extras += 2;
+								}
 							}
 						}
 					}
@@ -1644,6 +1686,8 @@ Bool W3DVoxelDestruction::enabled()
 		&& GraphicsMaster::userModern(TheGlobalData->m_modernVoxelDestruction) && DX8Wrapper::Supports_SM3();
 }
 
+static Bool s_beam = false;	///< carve() is called for the orbital beam
+
 Bool W3DVoxelDestruction::carve(const Object *obj, Drawable *draw, const Vector3 &worldHit, const Vector3 &worldNrm, const Vector3 &dir,
 	float radius, float scorch, float blast, std::vector<Piece> *removed, std::vector<Piece> *fallen)
 {
@@ -1703,7 +1747,7 @@ Bool W3DVoxelDestruction::carve(const Object *obj, Drawable *draw, const Vector3
 	if (const BodyModuleInterface *body = obj->getBodyModule())
 		if (body->getMaxHealth() > 0.0f)
 			hurt = 1.0f - std::min(1.0f, std::max(0.0f, body->getHealth() / body->getMaxHealth()));
-	const Int allowed = (Int)((0.1f + 0.55f * hurt) * (Real)b.model->material);
+	const Int allowed = (Int)(std::min(0.75f, 0.1f + 0.55f * hurt + (s_beam ? 0.25f : 0.0f)) * (Real)b.model->material);	// (the orbital beam cuts through a healthy building too)
 	if (b.removed >= allowed)
 		radius = std::min(radius, 1.4f * g.cell);	// only knocks a piece off
 
@@ -1800,6 +1844,48 @@ const Real dens = cut && z > g.groundZ ? std::min(1.0f, std::max(0.0f, 0.5f + (r
 		fprintf(stderr, "[VOXEL] carve %s r %.1f: %d cells gone, %d fell, %d of %d (%d allowed, hurt %.2f), %.1f ms\n", obj->getTemplate()->getName().str(),
 			radius, (int)gone.size(), (int)down.size(), b.removed, b.model->material, allowed, hurt, msSince(t0));
 	return true;
+}
+
+Bool W3DVoxelDestruction::burnDown(const Object *obj, Drawable *draw, const Vector3 &world, float radius, Vector3 &burnt)
+{
+	if (!enabled() || obj == nullptr || draw == nullptr)
+		return false;
+	auto bite = [&]() -> Bool
+	{
+		s_beam = true;
+		const Bool ok = carve(obj, draw, burnt, Vector3(0.0f, 0.0f, 1.0f), Vector3(0.0f, 0.0f, -1.0f), radius, 1.0f, 0.0f, nullptr, nullptr);
+		s_beam = false;
+		return ok;
+	};
+	auto it = s_buildings.find(obj->getID());
+	if (it == s_buildings.end())
+		return bite();	// the first touch: the model's surface
+	const Building &b = it->second;
+	if (b.model == nullptr)
+		return false;
+	const Grid &g = b.g;
+	Matrix3D inv;
+	b.tm.Get_Orthogonal_Inverse(inv);
+	Vector3 p;
+	Matrix3D::Transform_Vector(inv, world, &p);
+	const Int cx = (Int)floorf((p.X - g.origin.X) / g.cell), cy = (Int)floorf((p.Y - g.origin.Y) / g.cell);
+	const Int reach = std::max(1, (Int)(0.5f * radius / g.cell));
+	Int bx = -1, by = -1, bz = g.groundZ;
+	for (Int y = std::max(0, cy - reach); y <= std::min(g.ny - 1, cy + reach); ++y)
+		for (Int x = std::max(0, cx - reach); x <= std::min(g.nx - 1, cx + reach); ++x)
+			for (Int z = g.nz - 1; z > bz; --z)
+			{
+				const Int i = g.at(x, y, z);
+				if (isMat(b.model->cls[i]) && b.carve[i] < SOLID)
+				{
+					bx = x; by = y; bz = z;
+					break;
+				}
+			}
+	if (bx < 0)
+		return false;
+	Matrix3D::Transform_Vector(b.tm, g.centre(bx, by, bz), &burnt);
+	return bite();
 }
 
 Bool W3DVoxelDestruction::isCarved(const Object *obj, const Vector3 &world)

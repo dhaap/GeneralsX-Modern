@@ -341,7 +341,7 @@ namespace
 	struct RainTune { float alpha, cellPx, widthPx, length, speed; };
 	const WetTune &wetTune()
 	{
-		static WetTune t = { 0.32f, 0.25f, 0.8f, 60.0f, 0.75f };
+		static WetTune t = { 0.34f, 0.32f, 0.8f, 60.0f, 0.75f };
 		static bool read = false;
 		if (!read)
 		{

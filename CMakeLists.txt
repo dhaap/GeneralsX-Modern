@@ -124,7 +124,7 @@ include(cmake/miniaudio.cmake)
 # compared with the release tags (vMAJOR.MINOR.PATCH) of github.com/dhaap/GeneralsX-Modern by the update checker.
 # Not a cache variable: an existing build folder would keep showing the version it was first configured with.
 # For update checker tests: -DGENERALSX_MODERN_VERSION_OVERRIDE=1.0.0
-set(GENERALSX_MODERN_VERSION "1.1.3")
+set(GENERALSX_MODERN_VERSION "1.2.0")
 if(GENERALSX_MODERN_VERSION_OVERRIDE)
     set(GENERALSX_MODERN_VERSION "${GENERALSX_MODERN_VERSION_OVERRIDE}")
 endif()

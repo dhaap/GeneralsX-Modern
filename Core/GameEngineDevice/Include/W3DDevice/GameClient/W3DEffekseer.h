@@ -25,7 +25,8 @@
 //
 // Client-only by construction: effects are played from render code, timed by the render clock (WW3D sync time, so they
 // stop with the game pause / dev freeze and follow the game speed), use a random stream of their own and never read or
-// write game logic. Stage 1 has no gameplay hooks: effects are only started from the GX_DEV command "efk".
+// write game logic. Stage 2 (29/12/2026): burst() adds flying streaks, a shock ring and EMP
+// discharges to the game's explosions (W3DProjectileFX); soft edges from the scene depth, hidden under the fog of war.
 //
 // Off (every function a cheap no-op) unless GlobalData::isModernEffekseer() and the bridge is available; compiled to
 // stubs without GX_EFFEKSEER (WebGPU build). The classic view of the graphics master switch draws nothing.
@@ -36,6 +37,7 @@
 #include "Lib/BaseType.h"
 
 class CameraClass;
+struct RGBColor;
 
 class W3DEffekseer
 {
@@ -44,6 +46,11 @@ public:
 	static Bool isAvailable();
 	/// plays Data/Effekseer/<name>.efkefc (or a full game path with an extension) at a world position; -1 = failed, see lastError()
 	static Int play(const char *name, const Coord3D &pos, Real scale = 1.0f);
+	/// GeneralsX @feature dhaap 29/12/2026 stage 2: effects of the game (nothing under the fog of war, in the classic view, or beyond 40 at once).
+	/// scale 1 = a tank dying. tint: colour of the ground dust (ring)
+	enum Look { LOOK_STREAKS, LOOK_CHIPS, LOOK_RING, LOOK_EMP };
+	static void burst(Look look, const Coord3D &pos, Real scale, const RGBColor *tint = nullptr);
+	static void warm();	///< loading screen: first use of the files and shaders
 	static void stop(Int handle);
 	static void stopAll();
 	/// once per rendered frame (W3DDisplay::draw): advances the effects by the render clock

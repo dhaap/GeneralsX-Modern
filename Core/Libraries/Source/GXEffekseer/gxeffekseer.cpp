@@ -30,6 +30,7 @@
 #include <EffekseerRendererDX9/EffekseerRendererDX9.MaterialLoader.h>
 // Internal: the per-node emissive scale is the only colour multiplier the stock shaders have (see applyIntensity)
 #include <Effekseer/Effekseer.EffectNode.h>
+#include <EffekseerRendererDX9/GraphicsDevice.h>
 
 #include <stdint.h>
 #include <stdio.h>
@@ -351,6 +352,19 @@ int GXEffekseer::Play(const char *path, float x, float y, float z, float scale)
 	return (int)handle;
 }
 
+void GXEffekseer::Set_Tint(int handle, float r, float g, float b)
+{
+	const float rgb[3] = { r, g, b };
+	if (Is_Ready() && handle >= 0)
+		s_manager->SetAllColor((::Effekseer::Handle)handle, toColor(rgb));
+}
+
+void GXEffekseer::Set_Shown(int handle, bool shown)
+{
+	if (Is_Ready() && handle >= 0)
+		s_manager->SetShown((::Effekseer::Handle)handle, shown);
+}
+
 void GXEffekseer::Stop(int handle)
 {
 	if (Is_Ready() && handle >= 0)
@@ -401,10 +415,24 @@ void GXEffekseer::Draw(const DrawParams &params)
 	s_renderer->SetLightDirection(::Effekseer::Vector3D(params.sunDirection[0], params.sunDirection[1], params.sunDirection[2]));
 	s_renderer->SetLightColor(toColor(params.sunColor));
 	s_renderer->SetLightAmbientColor(toColor(params.ambientColor));
-	if (!s_renderer->BeginRendering())
-		return;
-	s_manager->Draw();
-	s_renderer->EndRendering();
+	::EffekseerRenderer::DepthReconstructionParameter depth;
+	::Effekseer::Backend::TextureRef depthTexture;
+	if (params.depthTexture != nullptr)
+	{
+		// the stock shaders turn z / w back into a distance: (z w - y) / (x - z zz) with (x, y, zz, w) = these four
+		depth.ProjectionMatrix33 = params.projection[10];
+		depth.ProjectionMatrix34 = params.projection[14];
+		depth.ProjectionMatrix43 = -1.0f;
+		depth.ProjectionMatrix44 = 0.0f;
+		depthTexture = static_cast<::EffekseerRendererDX9::Backend::GraphicsDevice *>(s_renderer->GetGraphicsDevice().Get())->CreateTexture((IDirect3DTexture9 *)params.depthTexture, {}, {});
+	}
+	s_renderer->SetDepth(depthTexture, depth);
+	if (s_renderer->BeginRendering())
+	{
+		s_manager->Draw();
+		s_renderer->EndRendering();
+	}
+	s_renderer->SetDepth(nullptr, depth);	// the texture belongs to the game
 }
 
 int GXEffekseer::Get_Instance_Count()

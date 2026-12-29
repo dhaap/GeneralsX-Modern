@@ -98,6 +98,10 @@ namespace GXBridge
 	// with wrap or clamp addressing and trilinear (point = no filtering, no mips) sampling; null texture8 unbinds.
 	bool Bind_Texture8(unsigned sampler, IUnknown *texture8, bool wrap, bool point, unsigned maxAniso);
 
+	// GeneralsX @feature dhaap 29/12/2026 ModernEffekseer: the IDirect3DTexture9 behind a game (d3d8) texture, not AddRef'd (alive as
+	// long as texture8 is); null without the bridge.
+	void *Peek_Texture9(IUnknown *texture8);
+
 	// GeneralsX @feature dhaap 10/12/2026 ModernGroundCover: SM3 hardware instancing (stream frequency, d3d9-only state, not
 	// cached by the d3d8 layer). Set_Instancing: stream 0 = indexed geometry drawn instanceCount times, stream 1 = one
 	// element per instance. The caller binds both streams through d3d8 and must call Clear_Instancing before any other draw.

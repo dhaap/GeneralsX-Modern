@@ -418,6 +418,17 @@ void GXBridge::Bind_Cloud_Texture(unsigned sampler)
 }
 
 // GeneralsX @feature dhaap 08/12/2026 ModernTerrainMaterials
+void *GXBridge::Peek_Texture9(IUnknown *texture8)
+{
+	if (!s_device9 || texture8 == nullptr)
+		return nullptr;
+	IDirect3DBaseTexture9 *t = nullptr;
+	if (FAILED(texture8->QueryInterface(kGXD3D9Access, (void **)&t)) || t == nullptr)
+		return nullptr;
+	t->Release();
+	return t->GetType() == D3DRTYPE_TEXTURE ? static_cast<IDirect3DTexture9 *>(t) : nullptr;
+}
+
 bool GXBridge::Bind_Texture8(unsigned sampler, IUnknown *texture8, bool wrap, bool point, unsigned maxAniso)
 {
 	if (!s_device9 || sampler < 8 || sampler > 15)

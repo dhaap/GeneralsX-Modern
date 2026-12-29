@@ -48,6 +48,7 @@
 #include "Common/GameUtility.h"
 #include "Common/Player.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
+#include "W3DDevice/GameClient/W3DEffekseer.h"
 #include "W3DDevice/GameClient/W3DNukeFX.h"
 #include "W3DDevice/GameClient/W3DParticleCannonFX.h"
 #include "W3DDevice/GameClient/W3DFireLights.h"
@@ -1489,6 +1490,11 @@ namespace
 		return TRUE;
 	}
 
+	void empBurst(const Coord3D *pos, Real scale)	// GameClient::s_empHook
+	{
+		W3DEffekseer::burst(W3DEffekseer::LOOK_EMP, *pos, scale);
+	}
+
 	// GeneralsX @feature dhaap 24/12/2026 ModernFireballs: an explosion (vehicle, aircraft, building, bomb, missile, demo charge; GameClient::s_fireballHook from an
 	/// explosion FX list, in place of its stock flame sprites): a flash, then a ball of burning gas that rolls up and turns into
 	/// its own black smoke (the smoke is born in the same volume, lit orange from inside, and takes over as the fire burns out),
@@ -1542,6 +1548,25 @@ namespace
 			fl->emitModern(at, at, 1);
 		}
 		W3DFireLights::addMuzzleFlash(Vector3(at.x, at.y, at.z + 4.0f * s), 0.9f + 0.65f * s);
+		// GeneralsX @feature dhaap 29/12/2026 ModernEffekseer: glowing fragments as streaks along their flight; a big blast on the ground
+		// also drives a skirt of dust outward
+		W3DEffekseer::burst(s0 < 0.95f || s0 == 1.4f ? W3DEffekseer::LOOK_CHIPS : W3DEffekseer::LOOK_STREAKS, at, std::min(3.2f, 0.75f * s));
+		if (onGround && s0 >= 1.9f && !(TheTerrainLogic && TheTerrainLogic->isUnderwater(at.x, at.y)))
+		{
+			RGBColor dust;
+			Real amount;
+			if (!W3DDustTrails::groundDust(at.x, at.y, amount, dust.red, dust.green, dust.blue))
+			{
+				dust.red = 0.60f; dust.green = 0.57f; dust.blue = 0.53f;
+			}
+			// the ring is not lit by its shader: thrown dust catches a little more light than the ground it came from
+			const RGBColor &amb = TheGlobalData->m_terrainAmbient[0], &sun = TheGlobalData->m_terrainDiffuse[0];
+			dust.red *= std::min(1.0f, 0.15f + 0.8f * (amb.red + sun.red));
+			dust.green *= std::min(1.0f, 0.15f + 0.8f * (amb.green + sun.green));
+			dust.blue *= std::min(1.0f, 0.15f + 0.8f * (amb.blue + sun.blue));
+			const Coord3D low = { at.x, at.y, ground };
+			W3DEffekseer::burst(W3DEffekseer::LOOK_RING, low, std::min(4.0f, 0.55f * s), &dust);
+		}
 		// GeneralsX @tweak dhaap 26/12/2026 the stock lists light the ground under a blast on it only: an aircraft burst without any light
 		if (!onGround && TheDisplay != nullptr)
 		{
@@ -2479,6 +2504,7 @@ void W3DProjectileFX::beginWarmPass(RTS3DScene *scene)
 	if (GameClient::s_shellBurstHook != nullptr)
 		GameClient::s_shellBurstHook(&at, 0.0f);
 	W3DParticleCannonFX::warm();	// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon
+	W3DEffekseer::warm();	// GeneralsX @feature dhaap 29/12/2026 ModernEffekseer
 	W3DNukeFX::warm();	// GeneralsX @perf dhaap 27/12/2026 nuclear and fuel-air sprites (glow-only flash, ground-hugging shadow)
 	if (TheTerrainRenderObject != nullptr)
 	{
@@ -2499,6 +2525,7 @@ void W3DProjectileFX::beginWarmPass(RTS3DScene *scene)
 
 void W3DProjectileFX::endWarmPass()
 {
+	W3DEffekseer::stopAll();
 	W3DParticleCannonFX::endWarm();	// GeneralsX @feature dhaap 28/12/2026 ModernParticleCannon
 	if (s_warmLight != nullptr && s_warmScene != nullptr)
 		s_warmScene->removeDynamicLight(s_warmLight);	// not back to the pool: whoever takes it next would get a fading blast light
@@ -2553,6 +2580,7 @@ void W3DProjectileFX::update(CameraClass *camera)
 			GameClient::s_shellBurstHook = nullptr;
 			GameClient::s_heavyBurstHook = nullptr;
 			GameClient::s_fireballHook = nullptr;
+			GameClient::s_empHook = nullptr;
 			GameClient::s_vehicleDiedHook = nullptr;	// GeneralsX @feature dhaap 27/12/2026 ModernCookOff
 			s_cookOffs.clear();
 			s_hooksOn = false;
@@ -2577,6 +2605,7 @@ void W3DProjectileFX::update(CameraClass *camera)
 		GameClient::s_shellBurstHook = &shellBurst;
 		GameClient::s_heavyBurstHook = &heavyBurst;
 		GameClient::s_fireballHook = &fireball;
+		GameClient::s_empHook = &empBurst;	// GeneralsX @feature dhaap 29/12/2026 ModernEffekseer
 		GameClient::s_vehicleDiedHook = &onVehicleDied;	// GeneralsX @feature dhaap 27/12/2026 ModernCookOff
 		s_hooksOn = true;
 		for (Drawable *d = TheGameClient->firstDrawable(); d != nullptr; d = d->getNextDrawable())

@@ -1240,6 +1240,18 @@ Bool FXList::fuelAir(const Coord3D *pos) const
 	return GameClient::s_fuelAirHook(pos, 1.0f);
 }
 
+// GeneralsX @feature dhaap 29/12/2026 ModernEffekseer: discharges over an EMP blast (the list itself plays as it is)
+void FXList::emp(const Coord3D *pos) const
+{
+	if (pos == nullptr || GameClient::s_empHook == nullptr)
+		return;
+	const char *nm = m_gxName.str();
+	if (strstr(nm, "EMPPulseImpact") != nullptr)
+		GameClient::s_empHook(pos, 3.2f);
+	else if (strstr(nm, "EMPRocketDetonation") != nullptr)
+		GameClient::s_empHook(pos, 0.7f);
+}
+
 Bool FXList::fireball(const Coord3D *pos) const
 {
 	if (pos == nullptr || GameClient::s_fireballHook == nullptr || TheGlobalData == nullptr || !TheGlobalData->isModernFireballs())
@@ -1263,6 +1275,7 @@ void FXList::doFXPos(const Coord3D *primary, const Matrix3D* primaryMtx, const R
 		s_nukeDone = nuke(primary);
 		s_fuelAirDone = !s_nukeDone && fuelAir(primary);
 		s_fireballDone = !s_nukeDone && !s_fuelAirDone && fireball(primary);
+		emp(primary);
 	}
 	const Bool stock = runsStock();	// GeneralsX @bugfix dhaap 28/12/2026 classic view: the original list
 	if (stock)
@@ -1293,6 +1306,7 @@ void FXList::doFXObj(const Object* primary, const Object* secondary) const
 		s_nukeDone = nuke(primary->getPosition());
 		s_fuelAirDone = !s_nukeDone && fuelAir(primary->getPosition());
 		s_fireballDone = !s_nukeDone && !s_fuelAirDone && fireball(primary->getPosition());
+		emp(primary->getPosition());
 	}
 	const Bool stock = runsStock();	// GeneralsX @bugfix dhaap 28/12/2026 classic view: the original list
 	if (stock)

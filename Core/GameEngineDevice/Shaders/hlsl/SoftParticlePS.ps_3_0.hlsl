@@ -57,8 +57,13 @@ float4 Blast(float4 tex, float4 tint)
 	float k = saturate(tint.g / r);
 	float t = saturate(tex.a * lerp(0.55, 1.08, k));
 	float3 c = BlastRamp(t) * lerp(tint.rgb / r, float3(1.0, 1.0, 1.0), smoothstep(0.08, 0.35, k));	// heroic red fire stays red
+	// GeneralsX @tweak dhaap 29/12/2026 the late ball looked like lava: dark crust with sharp orange veins. Cooling gas loses its
+	// contrast instead: the soot between the last flames thins out into the smoke behind it, the flames sink into dull red-brown.
+	float cool = (1.0 - smoothstep(0.60, 0.92, k)) * step(tint.a, 0.98);	// alpha 1 = the nuclear and fuel-air balls: they bring their own soot (W3DParticleSys)
+	float body = smoothstep(0.16, 0.50, t);
+	c = lerp(c, lerp(float3(0.085, 0.070, 0.062), float3(0.50, 0.185, 0.060), body * body), 0.62 * cool * (1.0 - smoothstep(0.55, 0.85, t)));
 	c *= r * (1.0 + 0.8 * SoftParams.w * smoothstep(0.58, 0.95, t));
-	float a = tex.g * saturate(r * 3.0) * tint.a;	// additive systems do not animate their alpha (W3DParticleSys sets 1, or the fade of a stock flame)
+	float a = tex.g * saturate(r * 3.0) * tint.a * (1.0 - 0.55 * cool * (1.0 - body));	// additive systems do not animate their alpha (W3DParticleSys sets 1, or the fade of a stock flame)
 	return float4(c * a, a * lerp(1.0, a, 0.85));	// thin edges glow more than they hide: a flame's edge, not a cut-out
 }
 
