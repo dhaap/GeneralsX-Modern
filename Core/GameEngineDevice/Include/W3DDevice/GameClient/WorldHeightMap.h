@@ -344,6 +344,7 @@ public:  // tile and texture info.
 	TextureClass *selectTerrainTexture(TextureClass *modern) const;
 	void buildStockTerrainTexture();
 	void releaseStockTerrainTexture();
+	void releaseTerrainTextures();	///< GeneralsX @bugfix dhaap 30/12/2026 both atlases are in the default pool: before a device reset
 	TextureClass *selectAlphaTerrainTexture(TextureClass *modern) const;
 	TextureClass *getEdgeTerrainTexture(); //< generates if needed and returns blend edge texture
 	/// UV mapping data for a cell to map into the terrain texture.  Returns true if the textures had to be stretched for cliffs.

@@ -435,7 +435,7 @@ void BaseHeightMapRenderObjClass::ReleaseResources()
 	freeMapResources();
 	m_map = pMap; // ref_ptr_set has already incremented the ref count.
 	if (m_map)
-		m_map->releaseStockTerrainTexture();	// GeneralsX @feature dhaap 25/12/2026 GraphicsMaster: default pool
+		m_map->releaseTerrainTextures();	// GeneralsX @bugfix dhaap 30/12/2026 both terrain atlases are in the default pool
 	if (TheWaterRenderObj)
 		TheWaterRenderObj->ReleaseResources();
 	if (TheTerrainTracksRenderObjClassSystem)
@@ -485,7 +485,7 @@ void BaseHeightMapRenderObjClass::ReAcquireResources()
 	if (m_map)
 	{
 		this->initHeightData(m_x,m_y,m_map, nullptr);
-		m_map->buildStockTerrainTexture();	// GeneralsX @feature dhaap 25/12/2026 GraphicsMaster
+		m_map->getTerrainTexture();	// GeneralsX @bugfix dhaap 30/12/2026 rebuilds both terrain atlases if initHeightData has not
 		// Tell lights to update next time through.
 		scheduleFullUpdate();
 	}

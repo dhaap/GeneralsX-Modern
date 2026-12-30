@@ -82,12 +82,12 @@ Built in Docker on Ubuntu 24.04, together with the DXVK fork the modern look nee
 
 ```bash
 python3 -m pip install dmgbuild
-./scripts/installer/macos/build-dmg.sh 1.2.0
+./scripts/installer/macos/build-dmg.sh 1.2.1
 
 ./scripts/build/windows/package-windows.sh
-./scripts/installer/windows/build-setup.sh 1.2.0
+./scripts/installer/windows/build-setup.sh 1.2.1
 
-./scripts/installer/linux/build-tarball.sh 1.2.0
+./scripts/installer/linux/build-tarball.sh 1.2.1
 ```
 
 The first makes the disk image from the macOS build. The other two make the Windows setup program from the Windows build, with NSIS in Docker. The last packs the Linux build, its libraries and `install.sh` into one archive.

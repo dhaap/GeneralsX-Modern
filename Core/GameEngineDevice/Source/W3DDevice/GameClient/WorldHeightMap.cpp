@@ -2463,8 +2463,16 @@ TextureClass *WorldHeightMap::getTerrainTexture()
 			pow2Height *=2;
 		}
 		REF_PTR_RELEASE(m_terrainTex);
-		m_terrainTex = MSGNEW("WorldHeightMap_getTerrainTexture") TerrainTextureClass(pow2Height);
-		m_terrainTexHeight = m_terrainTex->update(this);
+		// GeneralsX @bugfix dhaap 30/12/2026 default pool: a managed atlas keeps up to 340 MB of system memory, see TerrainTextureClass::updateInBands
+		m_terrainTex = MSGNEW("WorldHeightMap_getTerrainTexture") TerrainTextureClass(pow2Height, TextureClass::POOL_DEFAULT);
+		if (m_terrainTex->updateInBands(this, FALSE)) {
+			m_terrainTexHeight = pow2Height;
+		} else {
+			fprintf(stderr, "[TERRAIN] atlas %d x %d could not be filled in bands, using a managed texture\n", (int)TEXTURE_WIDTH, (int)pow2Height);
+			REF_PTR_RELEASE(m_terrainTex);
+			m_terrainTex = MSGNEW("WorldHeightMap_getTerrainTexture") TerrainTextureClass(pow2Height);
+			m_terrainTexHeight = m_terrainTex->update(this);
+		}
 		DEBUG_LOG(("Base tex height %d", pow2Height));
 		REF_PTR_RELEASE(m_alphaTerrainTex);
 		m_alphaTerrainTex = MSGNEW("WorldHeightMap_getTerrainTexture") AlphaTerrainTextureClass(m_terrainTex);
@@ -2509,8 +2517,15 @@ TextureClass *WorldHeightMap::getAlphaTerrainTexture()
 }
 
 // GeneralsX @feature dhaap 25/12/2026 GraphicsMaster: a second atlas with the original texels for the classic view, so the
-// switch is instant. It lives in the default pool (filled once through a temporary system memory copy): a managed one would
+// switch is instant. It lives in the default pool (filled in bands, see TerrainTextureClass::updateInBands): a managed one would
 // keep that copy, some hundreds of MB. BaseHeightMap releases and rebuilds it around a device reset.
+void WorldHeightMap::releaseTerrainTextures()
+{
+	releaseStockTerrainTexture();
+	REF_PTR_RELEASE(m_alphaTerrainTex);
+	REF_PTR_RELEASE(m_terrainTex);
+}
+
 void WorldHeightMap::releaseStockTerrainTexture()
 {
 	REF_PTR_RELEASE(m_stockAlphaTerrainTex);
@@ -2527,19 +2542,11 @@ void WorldHeightMap::buildStockTerrainTexture()
 		wanted = m_sourceTiles[tile] != nullptr && m_sourceTiles[tile]->hasStockTexels();
 	if (!wanted)
 		return;
-	TerrainTextureClass *source = MSGNEW("WorldHeightMap_getTerrainTexture") TerrainTextureClass(m_terrainTexHeight, TextureClass::POOL_SYSTEMMEM);
 	TerrainTextureClass *atlas = MSGNEW("WorldHeightMap_getTerrainTexture") TerrainTextureClass(m_terrainTexHeight, TextureClass::POOL_DEFAULT);
-	HRESULT hr = E_FAIL;
-	if (source->Peek_D3D_Texture() != nullptr && atlas->Peek_D3D_Texture() != nullptr)
-	{
-		source->update(this, TRUE);
-		hr = DX8Wrapper::_Get_D3D_Device8()->UpdateTexture(source->Peek_D3D_Texture(), atlas->Peek_D3D_Texture());
-	}
-	REF_PTR_RELEASE(source);
-	if (FAILED(hr))
+	if (!atlas->updateInBands(this, TRUE))
 	{
 		REF_PTR_RELEASE(atlas);
-		fprintf(stderr, "[GraphicsMaster] classic terrain atlas FAILED (hr=0x%08x), classic shows the smoothed tiles\n", (unsigned)hr);
+		fprintf(stderr, "[GraphicsMaster] classic terrain atlas FAILED, classic shows the smoothed tiles\n");
 		return;
 	}
 	m_stockTerrainTex = atlas;

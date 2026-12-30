@@ -55,6 +55,8 @@ public:
 		// just use default destructor. ~TerrainTextureClass();
 public:
 	int update(WorldHeightMap *htMap, Bool stock = FALSE); ///< Sets the pixels, and returns the actual height of the texture.
+	/// GeneralsX @bugfix dhaap 30/12/2026 Fills this default pool atlas through a small system memory texture, band by band. Same texels as update().
+	Bool updateInBands(WorldHeightMap *htMap, Bool stock);
 	Bool updateFlat(WorldHeightMap *htMap, Int xCell, Int yCell, Int cellWidth, Int pixelsPerCell); ///< Sets the pixels.
 	void setLOD(Int LOD);
 };

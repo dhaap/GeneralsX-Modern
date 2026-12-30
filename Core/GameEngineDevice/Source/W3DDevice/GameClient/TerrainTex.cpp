@@ -292,6 +292,106 @@ int TerrainTextureClass::update(WorldHeightMap *htMap, Bool stock)
 	return(surface_desc.Height);
 }
 
+//=============================================================================
+// TerrainTextureClass::updateInBands
+//=============================================================================
+// GeneralsX @bugfix dhaap 30/12/2026 Loading a save crashed the 32-bit Windows build: it ran out of address space. The atlas is
+// up to 8192 x 8192 (340 MB with mips) and there are two of them. A managed or system memory texture of that size keeps or needs
+// a full copy in the process, and its upload asks for one more 256 MB block. Here the copy is one band of rows.
+Bool TerrainTextureClass::updateInBands(WorldHeightMap *htMap, Bool stock)
+{
+	const Int BAND_ROWS = 512;	// a multiple of 4: the bands of the three mip levels stay whole rows, so box filtering a band equals filtering the atlas
+	const Int BORDER = 4;
+	IDirect3DTexture8 *atlas = Peek_D3D_Texture();
+	D3DSURFACE_DESC desc;
+	if (atlas == nullptr || FAILED(atlas->GetLevelDesc(0, &desc)) || desc.Width < TEXTURE_WIDTH)
+		return FALSE;
+	const Bool is32Bit = (desc.Format == D3DFMT_A8R8G8B8);
+	if (!is32Bit && desc.Format != D3DFMT_A1R5G5B5)
+		return FALSE;
+	const Int pixelBytes = is32Bit ? 4 : 2;
+	const Int bandRows = std::min<Int>(BAND_ROWS, desc.Height);
+
+	TerrainTextureClass *band = MSGNEW("WorldHeightMap_getTerrainTexture") TerrainTextureClass(bandRows, TextureClass::POOL_SYSTEMMEM);
+	IDirect3DTexture8 *bandTex = band->Peek_D3D_Texture();
+	D3DSURFACE_DESC bandDesc;
+	Bool ok = bandTex != nullptr && SUCCEEDED(bandTex->GetLevelDesc(0, &bandDesc)) && bandDesc.Format == desc.Format
+		&& bandDesc.Width == desc.Width && (Int)bandDesc.Height == bandRows && bandTex->GetLevelCount() == atlas->GetLevelCount();
+	std::vector<UnsignedByte> stockBuffer(stock ? DATA_LEN_BYTES : 0);
+
+	for (Int top = 0; ok && top < (Int)desc.Height; top += bandRows)
+	{
+		D3DLOCKED_RECT locked;
+		if (FAILED(bandTex->LockRect(0, &locked, nullptr, 0)))
+		{
+			ok = FALSE;
+			break;
+		}
+		memset(locked.pBits, 0, (size_t)locked.Pitch * bandRows);
+		for (Int texClass = 0; texClass < htMap->m_numTextureClasses; texClass++)
+		{
+			const ICoord2D origin = htMap->m_textureClasses[texClass].positionInTexture;
+			const Int tiles = htMap->m_textureClasses[texClass].width;
+			const Int width = tiles * TILE_PIXEL_EXTENT;
+			if (origin.x <= 0 || origin.y + width + BORDER <= top || origin.y - BORDER >= top + bandRows)
+				continue;
+			for (Int t = 0; t < tiles * tiles; t++)
+			{
+				TileData *tile = htMap->getSourceTile(htMap->m_textureClasses[texClass].firstTile + t);
+				if (tile == nullptr || tile->m_tileLocationInTexture.x <= 0)
+					continue;
+				const ICoord2D position = tile->m_tileLocationInTexture;
+				const UnsignedByte *data = nullptr;
+				// the tile itself, and its rows that wrap around into the border above or below the class
+				for (Int wrap = -1; wrap <= 1; wrap++)
+				{
+					const Int firstRow = std::max(top, std::max(position.y + wrap * width, origin.y - BORDER));
+					const Int endRow = std::min(top + bandRows, std::min(position.y + wrap * width + TILE_PIXEL_EXTENT, origin.y + width + BORDER));
+					for (Int row = firstRow; row < endRow; row++)
+					{
+						if (data == nullptr)
+							data = stock ? tile->getStockData(&stockBuffer[0]) : tile->getRGBDataForWidth(TILE_PIXEL_EXTENT);
+						const Int j = row - wrap * width - position.y;
+						const UnsignedByte *src = data + (TILE_PIXEL_EXTENT - 1 - j) * TILE_BYTES_PER_PIXEL * TILE_PIXEL_EXTENT;	// inverted, see update()
+						UnsignedByte *dst = (UnsignedByte *)locked.pBits + (row - top) * locked.Pitch + position.x * pixelBytes;
+						for (Int i = 0; i < TILE_PIXEL_EXTENT; i++, dst += pixelBytes, src += TILE_BYTES_PER_PIXEL)
+							writeTerrainTexel(dst, src, is32Bit);
+					}
+				}
+			}
+			// the border columns left and right of the class
+			const Int endRow = std::min(top + bandRows, origin.y + width + BORDER);
+			for (Int row = std::max(top, origin.y - BORDER); row < endRow; row++)
+			{
+				UnsignedByte *line = (UnsignedByte *)locked.pBits + (row - top) * locked.Pitch + origin.x * pixelBytes;
+				memcpy(line - BORDER * pixelBytes, line + (width - BORDER) * pixelBytes, BORDER * pixelBytes);
+				memcpy(line + width * pixelBytes, line, BORDER * pixelBytes);
+			}
+		}
+		bandTex->UnlockRect(0);
+		if (is32Bit)
+			boxFilterMipChain32(bandTex);
+		else
+			DX8_ErrorCode(D3DXFilterTexture(bandTex, nullptr, 0, D3DX_FILTER_BOX));
+
+		for (DWORD level = 0; ok && level < atlas->GetLevelCount(); level++)
+		{
+			IDirect3DSurface8 *from = nullptr;
+			IDirect3DSurface8 *to = nullptr;
+			const RECT rect = { 0, 0, (LONG)(desc.Width >> level), (LONG)(bandRows >> level) };
+			const POINT point = { 0, (LONG)(top >> level) };
+			ok = SUCCEEDED(bandTex->GetSurfaceLevel(level, &from)) && SUCCEEDED(atlas->GetSurfaceLevel(level, &to))
+				&& SUCCEEDED(DX8Wrapper::_Get_D3D_Device8()->CopyRects(from, &rect, 1, to, &point));
+			if (from != nullptr)
+				from->Release();
+			if (to != nullptr)
+				to->Release();
+		}
+	}
+	REF_PTR_RELEASE(band);
+	return ok;
+}
+
 #if 0 // old version.
 //=============================================================================
 // TerrainTextureClass::update
