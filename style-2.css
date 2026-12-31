@@ -47,3 +47,6 @@ footer button:hover, footer button:focus-visible { color: #bfff2b; outline: 0; }
 button.b { width: 100%; border: 0; font-family: inherit; cursor: pointer; }
 #send { background: #8a3d00; }
 #send[hidden] { display: none; }
+#ask-copy { font: inherit; font-size: 13px; margin-left: 6px; padding: 5px 14px; border: 1px solid #888; background: #333; color: #fff; cursor: pointer; }
+#ask-copy:hover, #ask-copy:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+#ask-copy[hidden] { display: none; }
