@@ -26,6 +26,9 @@ main:has(.wide:not([hidden])) h1 { width: min(380px, 100%); margin-inline: auto;
 footer { padding: 12px 16px; font-size: 13px; text-align: center; text-shadow: 0 1px 3px #000, 0 0 8px #000; }
 footer button { font: inherit; color: inherit; text-shadow: inherit; background: none; border: 0; padding: 4px 8px; margin-left: 8px; text-decoration: underline; cursor: pointer; }
 footer button:hover, footer button:focus-visible { color: #bfff2b; outline: 0; }
+#details { padding: 7px 18px; font-size: 15px; text-decoration: none; background: #03060fd9; border: 1px solid #2f86ff; }
+#details:hover, #details:focus-visible { border-color: #bfff2b; }
+#details[hidden] { display: none; }
 @media (max-width: 640px) { main { margin-inline: auto; padding-top: 3vh; } }
 @media (max-height: 640px) { main { padding-top: 16px; gap: 8px; } .b { padding-block: 6px; font-size: 18px; } }
 .ea { padding: 8px 16px; text-align: center; font-size: 14px; background: #000a; }
